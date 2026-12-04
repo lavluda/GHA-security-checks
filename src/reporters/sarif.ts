@@ -23,7 +23,7 @@ interface SarifLog {
       ruleId: string;
       level: string;
       message: { text: string };
-      locations?: Array<{
+      locations: Array<{
         physicalLocation: {
           artifactLocation: { uri: string; uriBaseId: string };
           region?: { startLine: number };
@@ -77,18 +77,20 @@ export function toSarif(result: ScanResult): SarifLog {
           ruleId: ruleKey(finding),
           level: sarifLevel(finding.severity),
           message: { text: `${finding.title}. ${finding.description}` },
-          locations: finding.location
-            ? [
-                {
-                  physicalLocation: {
-                    artifactLocation: { uri: finding.location.file, uriBaseId: "%SRCROOT%" },
-                    region: finding.location.startLine
-                      ? { startLine: finding.location.startLine }
-                      : undefined
-                  }
-                }
-              ]
-            : undefined,
+          // GitHub Code Scanning rejects the whole file if any result has no location.
+          locations: [
+            {
+              physicalLocation: {
+                artifactLocation: {
+                  uri: finding.location?.file ?? fallbackFile(finding),
+                  uriBaseId: "%SRCROOT%"
+                },
+                region: finding.location?.startLine
+                  ? { startLine: finding.location.startLine }
+                  : undefined
+              }
+            }
+          ],
           partialFingerprints: { "ghaSecurityChecks/findingId": finding.id },
           suppressions:
             finding.status === "suppressed"
@@ -110,6 +112,18 @@ export function toSarif(result: ScanResult): SarifLog {
 
 function ruleKey(finding: Finding): string {
   return finding.ruleId ?? finding.id;
+}
+
+/** Dependency and tooling findings have no file of their own, so point at the manifest they come from. */
+function fallbackFile(finding: Finding): string {
+  if (finding.scanner.startsWith("composer")) {
+    return "composer.json";
+  }
+  if (finding.scanner.startsWith("npm")) {
+    return "package.json";
+  }
+  // shortcut: other scanners without a file land on README.md, give them a real path if one ever emits such a finding
+  return "README.md";
 }
 
 function suppressionJustification(finding: Finding): string {

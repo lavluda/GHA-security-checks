@@ -1,0 +1,3 @@
+secrets:
+  # Replaces the default list, so the defaults are repeated. "test" holds fake credentials used as scanner fixtures.
+  exclude: [".git", "node_modules", "vendor", "dist", "dist-action", "coverage", "test"]

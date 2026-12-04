@@ -12,10 +12,10 @@ export default defineConfig({
         "src/cli/index.ts"     // integration boundary — tested via e2e
       ],
       thresholds: {
-        lines: 70,
-        functions: 70,
-        branches: 60,
-        statements: 70
+        lines: 90,
+        functions: 90,
+        branches: 80,
+        statements: 90
       }
     }
   }

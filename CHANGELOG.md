@@ -29,6 +29,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `listWorkflowFiles` no longer walks the whole repository.
 - PR comment: truncated comments link to the workflow run (was a literal `$SUMMARY_URL`), all pages of comments are searched, config-suppressed findings are counted.
 - SARIF: one rule per check (not per finding), `security-severity`, `%SRCROOT%` base id, stable fingerprints, suppressed results marked as suppressed, correct `informationUri`.
+- SARIF: every result now has a location (dependency and tooling findings point at `composer.json` / `package.json`); GitHub Code Scanning rejected the whole upload otherwise.
 - Action failure message reports blocking findings rather than the total.
 - `suppress` alias now supports `--category` and `--path`.
 

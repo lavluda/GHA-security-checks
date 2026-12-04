@@ -123,12 +123,13 @@ describe("toSarif", () => {
     expect(withLocation?.locations?.[0]?.physicalLocation.region?.startLine).toBe(10);
   });
 
-  it("omits locations array when finding has no location", () => {
+  it("gives every result a location, falling back to the manifest", () => {
     const sarif = toSarif(sampleResult);
     const results = sarif.runs[0]?.results ?? [];
 
+    expect(results.every((r) => r.locations.length === 1)).toBe(true);
     const noLocation = results.find((r) => r.ruleId === "test.medium.outdated");
-    expect(noLocation?.locations).toBeUndefined();
+    expect(noLocation?.locations[0]?.physicalLocation.artifactLocation.uri).toBe("composer.json");
   });
 
   it("includes category, scanner, and status in properties", () => {

@@ -94,6 +94,23 @@ describe("publishGitHubReport — PR comment", () => {
     expect(call.body).toContain("Still open from earlier runs (1)");
   });
 
+  it("says so when a later run introduces nothing new", async () => {
+    mocks.octokit.paginate.mockResolvedValue([
+      {
+        id: 99,
+        user: { type: "Bot" },
+        body: '<!-- gha-security-checks-report -->\n<!-- gha-security-checks-ids:["f1"] -->'
+      }
+    ]);
+
+    await publishGitHubReport(scanResult([finding({})]), options);
+
+    const body = mocks.octokit.rest.issues.updateComment.mock.calls[0]![0].body as string;
+    expect(body).toContain("No new findings introduced in this PR.");
+    expect(body).toContain("Still open from earlier runs (1)");
+    expect(body).not.toContain("Fixed since last run");
+  });
+
   it("ignores marker text posted by a non-bot user", async () => {
     mocks.octokit.paginate.mockResolvedValue([
       {
