@@ -127,10 +127,11 @@ jobs:
           VERSION: ${{ steps.version.outputs.version }}
         run: |
           PUBLISHED_VERSION=""
-          for attempt in {1..10}; do
-            PUBLISHED_VERSION="$(npm view "gha-security-checks@${VERSION}" version 2>/dev/null || true)"
+          # A new version can take a few minutes to show up in registry reads after a successful publish.
+          for attempt in {1..30}; do
+            PUBLISHED_VERSION="$(npm view "gha-security-checks@${VERSION}" version || true)"
             [ "$PUBLISHED_VERSION" = "$VERSION" ] && break
-            sleep 6
+            sleep 10
           done
           if [ "$PUBLISHED_VERSION" != "$VERSION" ]; then
             echo "Published npm version ($PUBLISHED_VERSION) does not match release version ($VERSION)"
