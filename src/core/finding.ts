@@ -44,6 +44,8 @@ export interface ScanResult {
   findings: Finding[];
   summary: ScanSummary;
   failed: boolean;
+  /** Ids of the open findings that made the policy fail. Empty when the run passed. */
+  blockingIds?: string[];
   mode: string;
   generatedAt: string;
 }

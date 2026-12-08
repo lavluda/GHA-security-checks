@@ -1,7 +1,7 @@
 import * as core from "@actions/core";
 import * as github from "@actions/github";
 import type { Finding, ScanResult } from "../core/finding.js";
-import { renderMarkdownReport } from "../reporters/markdown.js";
+import { renderFinding, renderMarkdownReport, sortBySeverity } from "../reporters/markdown.js";
 
 const prCommentMarker = "<!-- gha-security-checks-report -->";
 // Embedded JSON storing the previous run's finding IDs for delta computation
@@ -93,7 +93,9 @@ function buildDeltaComment(
   currentIds: Set<string>,
   workflowRunUrl: string
 ): string {
-  const openFindings = result.findings.filter((f) => f.status === "open");
+  const openFindings = sortBySeverity(result.findings.filter((f) => f.status === "open"));
+  const blocking = new Set(result.blockingIds ?? []);
+  const renderFindingLine = (f: Finding): string[] => renderFinding(f, blocking.has(f.id));
 
   const newIds = [...currentIds].filter((id) => !previousIds.has(id));
   const fixedIds = [...previousIds].filter((id) => !currentIds.has(id));
@@ -194,19 +196,6 @@ function buildDeltaComment(
   }
 
   return body;
-}
-
-function renderFindingLine(finding: Finding): string[] {
-  const sev = finding.severity.toUpperCase();
-  const loc = finding.location
-    ? ` — \`${finding.location.file}${finding.location.startLine ? `:${finding.location.startLine}` : ""}\``
-    : "";
-  const pkg = finding.packageName ? ` (\`${finding.packageName}\`)` : "";
-  return [
-    `- **[${sev}]** ${finding.title}${pkg}${loc}`,
-    `  ${finding.description}`,
-    ""
-  ];
 }
 
 function extractPreviousIds(body: string | undefined | null): Set<string> {

@@ -37,6 +37,7 @@ export class ScannerEngine {
       findings,
       summary: createSummary(findings),
       failed: decision.failed,
+      blockingIds: decision.blockingFindings.map((finding) => finding.id),
       mode: context.config.mode,
       generatedAt: new Date().toISOString()
     };

@@ -27,4 +27,23 @@ describe("ScannerEngine", () => {
     expect(result.findings[0]?.category).toBe("tooling");
     expect(result.findings[0]?.status).toBe("skipped");
   });
+
+  it("records which findings block the build", async () => {
+    const scanner: Scanner = {
+      name: "fake",
+      async scan() {
+        const base = { title: "t", description: "d", category: "vulnerability", scanner: "fake", status: "open" } as const;
+        return [
+          { ...base, id: "high", severity: "high" },
+          { ...base, id: "low", severity: "low" }
+        ];
+      }
+    };
+    const cwd = process.cwd();
+    const run = (mode: "audit" | "fail-on-high") =>
+      new ScannerEngine([scanner]).run({ cwd, config: loadConfig({ cwd, overrides: { mode } }), toolRunner });
+
+    expect((await run("fail-on-high")).blockingIds).toEqual(["high"]);
+    expect((await run("audit")).blockingIds).toEqual([]);
+  });
 });

@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- Markdown report and job summary are reorganised: checks that did not run are listed first, vulnerable packages get a "Fix first" table (installed and fixed versions), findings are grouped by category and sorted by severity, outdated dependencies are collapsed, and suppressed findings are counted instead of listed.
+- Findings that fail the policy are marked **blocking** in the report, job summary and PR comment. The JSON report gains a `blockingIds` array.
+- PR comment findings are sorted by severity and show references and the fixed version, using the same rendering as the report.
+
 ## [0.5.0] - 2026-12-04
 
 ### Security

@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { describe, expect, it } from "vitest";
 import { renderMarkdownReport, writeMarkdownReport } from "../src/reporters/markdown.js";
-import type { ScanResult } from "../src/core/finding.js";
+import type { Finding, ScanResult } from "../src/core/finding.js";
 
 const sampleResult: ScanResult = {
   mode: "warn",
@@ -115,6 +115,73 @@ describe("renderMarkdownReport", () => {
   it("ends with a newline", () => {
     const md = renderMarkdownReport(sampleResult);
     expect(md.endsWith("\n")).toBe(true);
+  });
+});
+
+describe("renderMarkdownReport — layout", () => {
+  const finding = (overrides: Partial<Finding>): Finding => ({
+    id: "f",
+    title: "Title",
+    description: "Description.",
+    category: "vulnerability",
+    severity: "medium",
+    scanner: "npm-audit",
+    status: "open",
+    ...overrides
+  });
+
+  const result: ScanResult = {
+    ...sampleResult,
+    mode: "fail-on-high",
+    failed: true,
+    blockingIds: ["vuln.critical"],
+    findings: [
+      finding({ id: "outdated", title: "Outdated npm package: left-pad", category: "outdated-dependency", installedVersion: "1.0.0", fixedVersion: "1.3.0" }),
+      finding({ id: "vuln.low", title: "Low one", severity: "low", packageName: "a|b" }),
+      finding({
+        id: "vuln.critical",
+        title: "Critical one",
+        severity: "critical",
+        packageName: "lodash",
+        installedVersion: "4.17.20",
+        fixedVersion: "4.17.21",
+        references: ["https://example.com/a"]
+      }),
+      finding({ id: "wf", title: "Unpinned action", category: "workflow-risk", location: { file: ".github/workflows/ci.yml" } }),
+      finding({ id: "skip", title: "OSV-Scanner is not available", category: "tooling", severity: "info", scanner: "osv-scanner", status: "skipped" }),
+      finding({ id: "hidden", title: "Hidden finding", status: "suppressed" })
+    ]
+  };
+  const md = renderMarkdownReport(result);
+
+  it("lists checks that did not run before any finding", () => {
+    expect(md).toContain("## Checks that did not run");
+    expect(md).toContain("- **OSV-Scanner is not available** (osv-scanner)");
+    expect(md.indexOf("## Checks that did not run")).toBeLessThan(md.indexOf("## Fix first"));
+  });
+
+  it("puts vulnerable packages in a fix-first table, highest severity first", () => {
+    expect(md).toContain("| critical (blocking) | `lodash` | `4.17.20` | `4.17.21` | [details](https://example.com/a) |");
+    expect(md).toContain("| low | `a\\|b` |  |  |  |");
+    expect(md.indexOf("`lodash`")).toBeLessThan(md.indexOf("`a\\|b`"));
+  });
+
+  it("groups findings by category and marks the blocking ones", () => {
+    expect(md).toContain("### Vulnerabilities (2)");
+    expect(md).toContain("### Workflow risks (1)");
+    expect(md).toContain("- **[CRITICAL]** **blocking** Critical one (`lodash`)");
+    expect(md).toContain("Description. Fixed in `4.17.21`.");
+    expect(md).toContain("- **[MEDIUM]** Unpinned action — `.github/workflows/ci.yml`");
+    expect(md.indexOf("Critical one (")).toBeLessThan(md.indexOf("Low one ("));
+  });
+
+  it("collapses outdated dependencies and hides suppressed findings", () => {
+    expect(md).toContain("<details><summary>Outdated dependencies (1)</summary>");
+    expect(md).toContain("| medium | Outdated npm package: left-pad | `1.0.0` | `1.3.0` |");
+    expect(md).not.toContain("### Outdated dependencies");
+    expect(md).not.toContain("Hidden finding");
+    expect(md).toContain("1 finding(s) are covered by the baseline or a configured suppression");
+    expect(md).toContain("Open: 4 (1 blocking) · Suppressed: 1 · Skipped checks: 1");
   });
 });
 

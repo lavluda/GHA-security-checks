@@ -111,6 +111,20 @@ describe("publishGitHubReport — PR comment", () => {
     expect(body).not.toContain("Fixed since last run");
   });
 
+  it("orders findings by severity and marks the ones that block the build", async () => {
+    const result = scanResult(
+      [finding({ id: "low", title: "Minor", severity: "low" }), finding({ id: "crit", title: "Major", severity: "critical" })],
+      true
+    );
+    result.blockingIds = ["crit"];
+
+    await publishGitHubReport(result, options);
+
+    const body = mocks.octokit.rest.issues.createComment.mock.calls[0]![0].body as string;
+    expect(body).toContain("- **[CRITICAL]** **blocking** Major");
+    expect(body.indexOf("Major")).toBeLessThan(body.indexOf("Minor"));
+  });
+
   it("ignores marker text posted by a non-bot user", async () => {
     mocks.octokit.paginate.mockResolvedValue([
       {
