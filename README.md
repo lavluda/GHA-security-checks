@@ -52,6 +52,12 @@ npx gha-security-checks --mode audit
 - `strict`: fail on medium or higher findings, secrets, and workflow risks
 - `custom`: use `failOn` settings from config
 
+## Pull request security checks
+
+The required **Docker build smoke test** check runs a security scan on pull requests. Open high or critical findings fail the check and block merges into `main`.
+
+To see the findings, open the pull request's **Checks** tab, select the **CI** workflow run, and open its **Summary** page. Look for the security scan report under **Docker build smoke test**.
+
 ## Config
 
 Copy `gha-security-checks.example.yml` to one of:
