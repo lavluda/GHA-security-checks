@@ -7,10 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-24
+
 ### Changed
 - Markdown report and job summary are reorganised: checks that did not run are listed first, vulnerable packages get a "Fix first" table (installed and fixed versions), findings are grouped by category and sorted by severity, outdated dependencies are collapsed, and suppressed findings are counted instead of listed.
 - Findings that fail the policy are marked **blocking** in the report, job summary and PR comment. The JSON report gains a `blockingIds` array.
 - PR comment findings are sorted by severity and show references and the fixed version, using the same rendering as the report.
+
+### Security
+- Update the Vite development dependency to resolve a critical advisory.
 
 ## [0.5.0] - 2026-12-04
 
@@ -105,7 +110,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - CLI (`npx gha-security-checks`)
 - Docker-backed GitHub Action published to GitHub Marketplace
 
-[Unreleased]: https://github.com/lavluda/GHA-security-checks/compare/v0.5.0...HEAD
+[Unreleased]: https://github.com/lavluda/GHA-security-checks/compare/v0.6.0...HEAD
+[0.6.0]: https://github.com/lavluda/GHA-security-checks/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/lavluda/GHA-security-checks/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/lavluda/GHA-security-checks/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/lavluda/GHA-security-checks/compare/v0.2.0...v0.3.0
