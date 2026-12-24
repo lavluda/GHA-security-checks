@@ -41,30 +41,79 @@ In diff mode, a change to a recognized dependency file triggers OSV's recursive 
 
 ## GitHub Action
 
+### Scan pull requests
+
+Save this as `.github/workflows/security.yml`. The Docker action scans supported dependency files, including Rust's `Cargo.lock`, Python's `uv.lock`, and Go's `go.mod`, without installing each language's toolchain. Commit the lockfiles for the dependencies you want checked.
+
 ```yaml
+name: Dependency and secret audit
+
+on:
+  pull_request:
+
 permissions:
   contents: read
-  pull-requests: write
-  issues: write
-  security-events: write
 
-steps:
-  - uses: actions/checkout@v4
-  - uses: lavluda/GHA-security-checks@v0.7.0
-    with:
-      mode: audit
-      comment: true
-      summary: true
-      annotations: true
+jobs:
+  security:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Scan dependencies, secrets, and workflows
+        uses: lavluda/GHA-security-checks@v0.7.0
+        with:
+          mode: audit
+          comment: false
+          summary: true
+          annotations: true
 ```
 
-The action pulls the published GHCR image for the release version, so consumer workflows do not rebuild the container on every run. Composer, npm, and OSV-Scanner are included in the container.
+Open the workflow run's **Summary** page for the report. Set `mode: fail-on-high` to fail the job on open high or critical findings, then require the **security** check in your branch rules to enforce it before merge.
+
+### Upload SARIF to GitHub Code Scanning
+
+For a repository with GitHub Code Scanning enabled, save this as a separate workflow such as `.github/workflows/security-sarif.yml`. It scans pushes to `main`, where the workflow can use `security-events: write`.
+
+```yaml
+name: Publish security findings
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+  security-events: write
+
+jobs:
+  security-sarif:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Generate SARIF
+        uses: lavluda/GHA-security-checks@v0.7.0
+        with:
+          mode: audit
+          comment: false
+      - name: Upload SARIF
+        uses: github/codeql-action/upload-sarif@6f2ac81f5cd81fe351a197ba0b00d91d03cd2aee # v4.39.0
+        with:
+          sarif_file: security-results.sarif
+```
 
 ## CLI
 
+With `osv-scanner` installed on your PATH, run a local scan and write a Markdown report.
+
 ```bash
-npx gha-security-checks --mode audit
+npx --yes gha-security-checks@0.7.0 scan --mode audit --markdown-file security-summary.md
 ```
+
+Use `--mode diff` to scan changes relative to `origin/main`. In a pull request workflow, configure checkout with `fetch-depth: 0` so the action can compare against the base branch.
 
 ## Policy Modes
 
