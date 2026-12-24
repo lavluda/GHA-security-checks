@@ -77,7 +77,13 @@ export class NpmAuditScanner implements Scanner {
       ];
     }
 
-    return Object.entries(parsed.vulnerabilities ?? {}).map(([packageName, vulnerability]) => {
+    if (!parsed.vulnerabilities || typeof parsed.vulnerabilities !== "object" ||
+      Array.isArray(parsed.vulnerabilities) ||
+      (result.exitCode !== 0 && (result.exitCode !== 1 || Object.keys(parsed.vulnerabilities).length === 0))) {
+      return [unparsableOutputFinding(this.name, "tooling.npm.audit", "npm audit", result)];
+    }
+
+    return Object.entries(parsed.vulnerabilities).map(([packageName, vulnerability]) => {
       const advisories = advisoriesOf(vulnerability);
       const advisory = advisories[0];
       const fixedVersion = fixedVersionFrom(vulnerability.fixAvailable);

@@ -33,7 +33,7 @@ export function renderMarkdownReport(result: ScanResult): string {
     "## Summary",
     "",
     `Total findings: ${result.summary.total}`,
-    `Open: ${open.length} (${blocking.size} blocking) · Suppressed: ${suppressed} · Skipped checks: ${skipped.length}`,
+    `Open: ${open.length} (${open.filter((f) => blocking.has(f.id)).length} blocking) · Suppressed: ${suppressed} · Skipped checks: ${skipped.length}`,
     "",
     "| Severity | Count |",
     "| --- | ---: |",
@@ -52,7 +52,8 @@ export function renderMarkdownReport(result: ScanResult): string {
   if (skipped.length > 0) {
     lines.push("## Checks that did not run", "");
     for (const finding of skipped) {
-      lines.push(`- **${finding.title}** (${finding.scanner}): ${finding.description}`);
+      const marker = blocking.has(finding.id) ? " **blocking**" : "";
+      lines.push(`- **${finding.title}**${marker} (${finding.scanner}): ${finding.description}`);
     }
     lines.push("");
   }

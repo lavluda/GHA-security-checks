@@ -49,7 +49,7 @@ export function saveBaseline(cwd: string, baselinePath: string, findings: Findin
  */
 export function applyBaseline(findings: Finding[], baselineIds: Set<string>): Finding[] {
   return findings.map((f) =>
-    baselineIds.has(f.id)
+    f.status === "open" && baselineIds.has(f.id)
       ? {
           ...f,
           status: "suppressed" as const,

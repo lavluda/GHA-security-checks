@@ -116,6 +116,8 @@ describe("OsvScanner", () => {
       id: "tooling.osv-scanner.parse-failed",
       description: "stderr text"
     });
+    expect((await run(2, { results: [] }))[0]?.status).toBe("skipped");
+    expect((await run(0, {}))[0]?.status).toBe("skipped");
   });
 
   it("skips OSV in diff mode when no dependency file changed", async () => {
