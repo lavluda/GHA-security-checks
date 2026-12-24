@@ -8,11 +8,10 @@ export interface PolicyDecision {
 }
 
 export function evaluatePolicy(findings: Finding[], config: SecurityCheckConfig): PolicyDecision {
-  if (config.mode === "audit" || config.mode === "warn" || config.mode === "diff") {
-    return { failed: false, blockingFindings: [] };
-  }
-
   const blockingFindings = findings.filter((finding) => {
+    if (finding.status === "skipped" && finding.category === "tooling") {
+      return config.failOnIncomplete && finding.metadata?.expectedSkip !== true;
+    }
     if (finding.status !== "open") {
       return false;
     }

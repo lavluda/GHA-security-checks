@@ -1,6 +1,5 @@
 import * as core from "@actions/core";
 import { runSecurityCheck, type PolicyMode } from "../index.js";
-import { evaluatePolicy } from "../core/policy-engine.js";
 import { publishGitHubReport } from "../integrations/github.js";
 import { VERSION, COMMIT } from "../core/version.js";
 
@@ -12,11 +11,13 @@ async function main(): Promise<void> {
   const cwd = input("cwd", args) || process.cwd();
   const token = input("github-token", args);
 
+  const requireCompleteScan = input("fail-on-incomplete", args);
   const { config, result, reports } = await runSecurityCheck({
     cwd,
     configPath,
     overrides: {
       mode,
+      ...(requireCompleteScan === undefined ? {} : { failOnIncomplete: requireCompleteScan.toLowerCase() === "true" }),
       outputs: {
         json: outputInput("json-report", "security-results.json", args),
         markdown: outputInput("markdown-report", "security-summary.md", args),
@@ -49,7 +50,7 @@ async function main(): Promise<void> {
   }
 
   if (result.failed) {
-    const blocking = evaluatePolicy(result.findings, config).blockingFindings.length;
+    const blocking = result.blockingIds?.length ?? 0;
     core.setFailed(
       `Security policy failed: ${blocking} blocking finding(s) of ${result.summary.total} total.`
     );

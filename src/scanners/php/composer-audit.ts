@@ -63,7 +63,7 @@ export class ComposerAuditScanner implements Scanner {
     }
 
     const parsed = parseJson<ComposerAuditJson>(result.stdout);
-    if (!parsed) {
+    if (!parsed?.advisories || typeof parsed.advisories !== "object" || result.exitCode > 3) {
       return [unparsableOutputFinding(this.name, "tooling.composer.audit", "Composer audit", result)];
     }
 

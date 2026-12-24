@@ -116,7 +116,8 @@ export class OsvScanner implements Scanner {
     }
 
     const parsed = parseJson<OsvJson>(result.stdout);
-    if (!parsed) {
+    if (!Array.isArray(parsed?.results) ||
+      (result.exitCode !== 0 && (result.exitCode !== 1 || parsed.results.length === 0))) {
       return [unparsableOutputFinding(this.name, "tooling.osv-scanner", "OSV-Scanner", result)];
     }
 

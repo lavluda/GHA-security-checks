@@ -65,6 +65,29 @@ jobs:
         run: |
           docker run --rm --entrypoint node gha-security-checks:smoke \
             /app/dist/cli/index.js --version
+      - name: Verify incomplete scans fail and expected skips pass
+        run: |
+          fixture="$(mktemp -d)"
+          trap 'rm -rf "$fixture"' EXIT
+          mkdir "$fixture/bin"
+          printf '%s\n' '{"name":"scan-fixture","version":"1.0.0"}' > "$fixture/package.json"
+          printf '%s\n' 'scanners: { osv: false }' > "$fixture/gha-security-checks.yml"
+          printf '%s\n' '#!/bin/sh' 'printf "%s\n" "{\"vulnerabilities\":{}}"' > "$fixture/bin/npm"
+          chmod +x "$fixture/bin/npm"
+          scan() {
+            docker run --rm --volume "$fixture:/fixture:ro" \
+              --env PATH=/fixture/bin:/usr/local/bin:/usr/bin:/bin \
+              gha-security-checks:smoke --cwd /fixture --mode fail-on-high --fail-on-incomplete true \
+              --comment false --summary false --annotations false \
+              --json-report-enabled false --markdown-report-enabled false --sarif-report-enabled false
+          }
+          scan > "$fixture/expected-skip.log"
+          grep -q 'name=findings::1' "$fixture/expected-skip.log"
+          printf '%s\n' '#!/bin/sh' 'exit 127' > "$fixture/bin/npm"
+          status=0
+          scan > "$fixture/incomplete.log" || status=$?
+          test "$status" -eq 1
+          grep -q 'Security policy failed: 1 blocking finding(s)' "$fixture/incomplete.log"
       - name: Scan pull request for security findings
         if: github.event_name == 'pull_request'
         run: |
@@ -74,5 +97,6 @@ jobs:
             --env GITHUB_STEP_SUMMARY=/github/step-summary \
             gha-security-checks:smoke \
             --cwd /github/workspace --mode fail-on-high --comment false \
+            --fail-on-incomplete true \
             --summary true --annotations true \
             --json-report-enabled false --markdown-report-enabled false --sarif-report-enabled false

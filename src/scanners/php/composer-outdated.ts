@@ -57,7 +57,7 @@ export class ComposerOutdatedScanner implements Scanner {
     }
 
     const parsed = parseJson<ComposerOutdatedJson>(result.stdout);
-    if (!parsed) {
+    if (result.exitCode !== 0 || !Array.isArray(parsed?.installed)) {
       return [
         unparsableOutputFinding(this.name, "tooling.composer.outdated", "Composer outdated", result)
       ];

@@ -126,7 +126,7 @@ Use `--mode diff` to scan changes relative to `origin/main`. In a pull request w
 
 ## Pull request security checks
 
-The required **Docker build smoke test** check runs a security scan on pull requests. Open high or critical findings fail the check and block merges into `main`.
+The required **Docker build smoke test** check runs a security scan on pull requests. Open high or critical findings and incomplete scans fail the check and block merges into `main`. Expected skips, such as Composer checks in a repository without a Composer manifest or `npm outdated` on a fresh checkout, do not block merges.
 
 To see the findings, open the pull request's **Checks** tab, select the **CI** workflow run, and open its **Summary** page. Look for the security scan report under **Docker build smoke test**.
 

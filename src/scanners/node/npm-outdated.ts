@@ -43,7 +43,8 @@ export class NpmOutdatedScanner implements Scanner {
           this.name,
           "tooling.npm.outdated.not-installed",
           "npm outdated skipped: dependencies are not installed",
-          "node_modules was not found. Run `npm ci` before the security checks to enable outdated-package detection."
+          "node_modules was not found. Run `npm ci` before the security checks to enable outdated-package detection.",
+          true
         )
       ];
     }
@@ -65,12 +66,13 @@ export class NpmOutdatedScanner implements Scanner {
     }
 
     // Depending on the npm version, an up-to-date project prints nothing instead of "{}".
-    if (result.stdout.trim() === "") {
+    if (result.exitCode === 0 && result.stdout.trim() === "") {
       return [];
     }
 
     const parsed = parseJson<Record<string, NpmOutdatedPackage>>(result.stdout);
-    if (!parsed) {
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed) || "error" in parsed ||
+      (result.exitCode !== 0 && (result.exitCode !== 1 || Object.keys(parsed).length === 0))) {
       return [unparsableOutputFinding(this.name, "tooling.npm.outdated", "npm outdated", result)];
     }
 

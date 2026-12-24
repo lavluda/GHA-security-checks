@@ -78,6 +78,7 @@ const configSchema = z.object({
   mode: z
     .enum(["audit", "diff", "warn", "fail-on-high", "fail-on-critical", "strict", "custom"])
     .default("audit"),
+  failOnIncomplete: z.boolean().default(false),
   failOn: z
     .object({
       severity: severitySchema.default("high"),

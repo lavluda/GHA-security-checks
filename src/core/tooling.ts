@@ -6,7 +6,8 @@ export function skippedToolFinding(
   scanner: string,
   id: string,
   title: string,
-  description: string
+  description: string,
+  expectedSkip = false
 ): Finding {
   return {
     id,
@@ -15,7 +16,8 @@ export function skippedToolFinding(
     category: "tooling",
     severity: "info",
     scanner,
-    status: "skipped"
+    status: "skipped",
+    ...(expectedSkip ? { metadata: { expectedSkip } } : {})
   };
 }
 
