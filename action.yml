@@ -1,5 +1,5 @@
 name: "GHA Security Checks"
-description: "Reusable security audit checks for PHP Composer, secrets, vulnerabilities, and workflow risks."
+description: "Scan Rust, Python, Go, Java, .NET, JavaScript, and more for vulnerable dependencies, secrets, and workflow risks."
 author: "lavluda"
 branding:
   icon: "shield"
