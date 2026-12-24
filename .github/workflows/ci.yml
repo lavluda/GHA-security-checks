@@ -73,6 +73,6 @@ jobs:
             --volume "$GITHUB_STEP_SUMMARY:/github/step-summary" \
             --env GITHUB_STEP_SUMMARY=/github/step-summary \
             gha-security-checks:smoke \
-            --cwd /github/workspace --mode audit --comment false \
+            --cwd /github/workspace --mode fail-on-high --comment false \
             --summary true --annotations true \
             --json-report-enabled false --markdown-report-enabled false --sarif-report-enabled false
