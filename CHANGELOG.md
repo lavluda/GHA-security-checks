@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-25
+
+### Changed
+
+- Expanded the dependency files that trigger OSV vulnerability scans in diff mode. Supported ecosystems include Rust, Python, Go, Java and Kotlin, .NET, JavaScript and TypeScript, PHP, Ruby, Swift, Dart and Flutter, C and C++, Elixir, Haskell, and R.
+- Documented supported dependency files and the required pull request security check.
+
+### Security
+
+- Pull request CI now blocks merges into `main` when the security scan reports open high or critical findings.
+
 ## [0.6.0] - 2026-12-24
 
 ### Changed
@@ -110,7 +121,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - CLI (`npx gha-security-checks`)
 - Docker-backed GitHub Action published to GitHub Marketplace
 
-[Unreleased]: https://github.com/lavluda/GHA-security-checks/compare/v0.6.0...HEAD
+[Unreleased]: https://github.com/lavluda/GHA-security-checks/compare/v0.7.0...HEAD
+[0.7.0]: https://github.com/lavluda/GHA-security-checks/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/lavluda/GHA-security-checks/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/lavluda/GHA-security-checks/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/lavluda/GHA-security-checks/compare/v0.3.0...v0.4.0
