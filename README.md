@@ -4,6 +4,8 @@ Reusable security audit checks for GitHub Actions and CI workflows.
 
 The project is built as a TypeScript library, CLI, and Docker-backed GitHub Action. The default mode is `audit`, which reports findings without failing CI.
 
+**Scan dependencies across Rust, Python, Go, Java and Kotlin, .NET, JavaScript and TypeScript, PHP, Ruby, Swift, Dart and Flutter, C and C++, Elixir, Haskell, and R.** See the [supported dependency files](#dependency-vulnerability-coverage).
+
 ## Checks
 
 - PHP Composer vulnerabilities via `composer audit`
@@ -15,6 +17,27 @@ The project is built as a TypeScript library, CLI, and Docker-backed GitHub Acti
 - GitHub Actions workflow hardening checks
 - JSON, Markdown, and SARIF reports
 - Pull request comment, job summary, and annotations
+
+### Dependency vulnerability coverage
+
+The Docker action bundles OSV-Scanner. For the CLI or JavaScript action, install `osv-scanner` on your PATH to enable the same ecosystem coverage.
+
+| Ecosystem | Example dependency files |
+| --- | --- |
+| Rust | `Cargo.lock` |
+| Python | `uv.lock`, `poetry.lock`, `Pipfile.lock`, `pdm.lock`, `pylock.toml`, pinned `requirements.txt` |
+| Go | `go.mod` |
+| Java and Kotlin | `pom.xml`, `gradle.lockfile`, `gradle/verification-metadata.xml` |
+| .NET | `packages.lock.json`, `packages.config`, `*.csproj`, `*.deps.json` |
+| JavaScript and TypeScript | `package-lock.json`, `pnpm-lock.yaml`, `yarn.lock`, `bun.lock` |
+| PHP | `composer.lock` |
+| Ruby | `Gemfile.lock` |
+| Swift | `Package.resolved` |
+| Dart and Flutter | `pubspec.lock` |
+| C and C++ | `conan.lock` |
+| Elixir, Haskell, and R | `mix.lock`, `cabal.project.freeze`, `stack.yaml.lock`, `renv.lock` |
+
+In diff mode, a change to a recognized dependency file triggers OSV's recursive scan. These checks report known dependency vulnerabilities. Outdated-package checks are available for npm and Composer.
 
 ## GitHub Action
 
