@@ -50,7 +50,7 @@ permissions:
 
 steps:
   - uses: actions/checkout@v4
-  - uses: lavluda/GHA-security-checks@v0.6.0
+  - uses: lavluda/GHA-security-checks@v0.7.0
     with:
       mode: audit
       comment: true
