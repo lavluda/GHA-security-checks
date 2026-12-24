@@ -118,20 +118,42 @@ describe("OsvScanner", () => {
     });
   });
 
-  it("in diff mode only runs when a lockfile (at any depth) changed", async () => {
+  it("skips OSV in diff mode when no dependency file changed", async () => {
     const cwd = await tempProject();
     const config = loadConfig({ cwd });
 
     const skipped = runnerReturning(1, osvOutput(cwd));
     await new OsvScanner().scan({ cwd, config, toolRunner: skipped, changedFiles: new Set(["src/a.ts"]) });
     expect(skipped.calls).toHaveLength(0);
+  });
 
+  it.each([
+    "Cargo.lock",
+    "uv.lock",
+    "go.mod",
+    "pom.xml",
+    "gradle/verification-metadata.xml",
+    "Example.csproj",
+    "Example.deps.json",
+    "Package.resolved",
+    "pubspec.lock",
+    "conan.lock",
+    "Gemfile.lock",
+    "bun.lock",
+    "package-lock.json",
+    "composer.lock",
+    "mix.lock",
+    "cabal.project.freeze",
+    "renv.lock"
+  ])("runs OSV in diff mode when %s changes in a nested project", async (file) => {
+    const cwd = await tempProject();
+    const config = loadConfig({ cwd });
     const ran = runnerReturning(1, osvOutput(cwd));
     await new OsvScanner().scan({
       cwd,
       config,
       toolRunner: ran,
-      changedFiles: new Set(["packages/web/package-lock.json"])
+      changedFiles: new Set([`packages/app/${file}`])
     });
     expect(ran.calls).toHaveLength(1);
   });

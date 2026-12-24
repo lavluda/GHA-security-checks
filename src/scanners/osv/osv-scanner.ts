@@ -47,15 +47,39 @@ interface OsvJson {
   results?: OsvResult[];
 }
 
-const lockfileNames = new Set([
+// Source manifests supported by the OSV-Scanner version bundled in the Docker image.
+const dependencyFileNames = new Set([
+  "bun.lock",
+  "buildscript-gradle.lockfile",
+  "cabal.project.freeze",
+  "Cargo.lock",
   "composer.lock",
-  "package-lock.json",
-  "yarn.lock",
-  "pnpm-lock.yaml",
-  "Pipfile.lock",
+  "conan.lock",
+  "Directory.Packages.props",
   "Gemfile.lock",
+  "gems.locked",
+  "go.mod",
   "go.sum",
-  "Cargo.lock"
+  "gradle.lockfile",
+  "mix.lock",
+  "package-lock.json",
+  "package_config.json",
+  "Package.resolved",
+  "packages.config",
+  "packages.lock.json",
+  "pdm.lock",
+  "Pipfile.lock",
+  "pnpm-lock.yaml",
+  "poetry.lock",
+  "pom.xml",
+  "pubspec.lock",
+  "pylock.toml",
+  "renv.lock",
+  "requirements.txt",
+  "stack.yaml.lock",
+  "uv.lock",
+  "verification-metadata.xml",
+  "yarn.lock"
 ]);
 
 export class OsvScanner implements Scanner {
@@ -66,9 +90,11 @@ export class OsvScanner implements Scanner {
       return [];
     }
 
-    // In diff mode, skip if no lockfile was changed
+    // A dependency file change triggers the same recursive scan as a full run.
     if (context.changedFiles !== undefined) {
-      if (![...context.changedFiles].some((file) => lockfileNames.has(basename(file)))) {
+      if (![...context.changedFiles].some((file) =>
+        dependencyFileNames.has(basename(file)) || file.endsWith(".csproj") || file.endsWith(".deps.json")
+      )) {
         return [];
       }
     }
