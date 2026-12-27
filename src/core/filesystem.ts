@@ -64,6 +64,13 @@ export function listWorkflowFiles(root: string, workflowDir: string): string[] {
     .filter((file) => file.endsWith(".yml") || file.endsWith(".yaml"));
 }
 
+/** Finds action metadata files anywhere in the repository (`action.yml` at the root, `.github/actions/*`, ...). */
+export function listActionFiles(root: string): string[] {
+  return listFiles({ root, exclude: [".git", "node_modules", "vendor"], maxFileBytes: 512 * 1024 })
+    .map((file) => file.replace(/\\/g, "/"))
+    .filter((file) => /(?:^|\/)action\.ya?ml$/.test(file));
+}
+
 /** Converts a glob (`**`, `*`, `?`) to a RegExp that matches repo-relative, forward-slash paths. */
 export function globToRegExp(glob: string): RegExp {
   let source = "";

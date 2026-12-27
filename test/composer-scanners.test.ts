@@ -95,3 +95,45 @@ describe("ComposerOutdatedScanner", () => {
     expect(findings[0]?.id).toBe("tooling.composer.outdated.missing");
   });
 });
+
+describe("Composer scanners — untrusted repositories and unknown failures", () => {
+  it("never lets the scanned repository run its scripts or plugins", async () => {
+    const cwd = await tempProject({ "composer.json": "{}" });
+    const config = loadConfig({ cwd });
+    const toolRunner = runnerReturning(0, { advisories: {}, installed: [] });
+
+    await new ComposerAuditScanner().scan({ cwd, config, toolRunner });
+    await new ComposerOutdatedScanner().scan({ cwd, config, toolRunner });
+
+    expect(toolRunner.calls).toHaveLength(2);
+    for (const call of toolRunner.calls) {
+      expect(call.args).toEqual(expect.arrayContaining(["--no-plugins", "--no-scripts"]));
+    }
+  });
+
+  it("reports packages on Composer's malware list", async () => {
+    const cwd = await tempProject({ "composer.json": "{}" });
+    const findings = await new ComposerAuditScanner().scan({
+      cwd,
+      config: loadConfig({ cwd }),
+      toolRunner: runnerReturning(1, {
+        advisories: [],
+        abandoned: [],
+        filter: { "evil/pkg": [{ packageName: "evil/pkg", listName: "malware", id: "M-1", url: "https://example.com/m", reason: "Steals tokens" }] }
+      })
+    });
+    expect(findings).toMatchObject([
+      { id: "composer.filter.evil/pkg.M-1", severity: "critical", status: "open", description: "Steals tokens" }
+    ]);
+  });
+
+  it("does not report a clean result when Composer failed the audit for an unknown reason", async () => {
+    const cwd = await tempProject({ "composer.json": "{}" });
+    const findings = await new ComposerAuditScanner().scan({
+      cwd,
+      config: loadConfig({ cwd }),
+      toolRunner: runnerReturning(1, { advisories: [], abandoned: [] })
+    });
+    expect(findings).toMatchObject([{ status: "skipped", category: "tooling" }]);
+  });
+});

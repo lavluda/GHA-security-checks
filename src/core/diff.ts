@@ -7,9 +7,7 @@ function git(cwd: string, args: string[]): string {
     cwd,
     stdio: ["ignore", "pipe", "ignore"],
     timeout: 60_000
-  })
-    .toString()
-    .trim();
+  }).toString();
 }
 
 function refExists(cwd: string, ref: string): boolean {
@@ -47,7 +45,7 @@ function resolveBase(cwd: string): string {
   }
 
   // Local dev — find the common ancestor with origin/main
-  return git(cwd, ["merge-base", "HEAD", "origin/main"]);
+  return git(cwd, ["merge-base", "HEAD", "origin/main"]).trim();
 }
 
 /**
@@ -58,22 +56,17 @@ export function getChangedFiles(cwd: string): Set<string> | undefined {
   try {
     const base = resolveBase(cwd);
 
+    // -z keeps non-ASCII names unquoted; --relative matches the cwd-relative paths scanners use.
+    const diff = ["diff", "--name-only", "-z", "--relative"];
     let output: string;
     try {
-      output = git(cwd, ["diff", "--name-only", `${base}...HEAD`]);
+      output = git(cwd, [...diff, `${base}...HEAD`]);
     } catch {
       // Shallow history may have no merge base; compare the trees directly instead.
-      output = git(cwd, ["diff", "--name-only", base, "HEAD"]);
+      output = git(cwd, [...diff, base, "HEAD"]);
     }
 
-    if (!output) return new Set();
-
-    return new Set(
-      output
-        .split("\n")
-        .map((f) => f.trim())
-        .filter(Boolean)
-    );
+    return new Set(output.split("\0").filter(Boolean));
   } catch (error) {
     console.warn(
       `gha-security-checks: could not determine changed files (${

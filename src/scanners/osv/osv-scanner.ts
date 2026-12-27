@@ -62,6 +62,7 @@ const dependencyFileNames = new Set([
   "go.sum",
   "gradle.lockfile",
   "mix.lock",
+  "npm-shrinkwrap.json",
   "package-lock.json",
   "package_config.json",
   "Package.resolved",
@@ -75,7 +76,6 @@ const dependencyFileNames = new Set([
   "pubspec.lock",
   "pylock.toml",
   "renv.lock",
-  "requirements.txt",
   "stack.yaml.lock",
   "uv.lock",
   "verification-metadata.xml",
@@ -93,7 +93,7 @@ export class OsvScanner implements Scanner {
     // A dependency file change triggers the same recursive scan as a full run.
     if (context.changedFiles !== undefined) {
       if (![...context.changedFiles].some((file) =>
-        dependencyFileNames.has(basename(file)) || file.endsWith(".csproj") || file.endsWith(".deps.json")
+        dependencyFileNames.has(basename(file)) || /requirements[^/]*\.txt$/.test(file) || file.endsWith(".csproj") || file.endsWith(".deps.json")
       )) {
         return [];
       }

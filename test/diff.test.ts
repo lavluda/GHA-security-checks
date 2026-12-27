@@ -69,6 +69,17 @@ describe("getChangedFiles", () => {
     expect(getChangedFiles(work)).toEqual(new Set(["a.txt", "b.txt"]));
   });
 
+  it("returns non-ASCII names as they are on disk, relative to the scanned directory", async () => {
+    const { work } = await setupRepos();
+    mkdirSync(join(work, "sub"));
+    writeFileSync(join(work, "sub", "clé secret.txt"), "x");
+    git(work, "add", ".");
+    git(work, "commit", "-m", "sub");
+    process.env.GITHUB_BASE_REF = "main";
+    expect(getChangedFiles(work)).toEqual(new Set(["a.txt", "b.txt", "sub/clé secret.txt"]));
+    expect(getChangedFiles(join(work, "sub"))).toEqual(new Set(["clé secret.txt"]));
+  });
+
   it("never passes a malicious base ref to git as an option or shell command", async () => {
     const { root, work } = await setupRepos();
     const marker = join(root, "pwned");

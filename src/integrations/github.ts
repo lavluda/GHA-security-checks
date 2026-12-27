@@ -114,8 +114,18 @@ function buildDeltaComment(
     ""
   ];
 
-  // New findings (always expanded)
-  if (newFindings.length > 0) {
+  // A clean comment means little if a scanner never ran, so say so before anything else.
+  const skipped = result.findings.filter((f) => f.status === "skipped");
+  if (skipped.length > 0) {
+    lines.push(`## Checks that did not run (${skipped.length})`, "");
+    for (const f of skipped) {
+      lines.push(`- ${blocking.has(f.id) ? "**blocking** " : ""}${f.title} (${f.scanner})`);
+    }
+    lines.push("");
+  }
+
+  // New findings (always expanded). The first run lists everything under "Findings" instead.
+  if (newFindings.length > 0 && !isFirstRun) {
     lines.push(`## 🆕 New (${newFindings.length})`);
     lines.push("");
     for (const f of newFindings) {

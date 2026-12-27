@@ -7,6 +7,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- `fail-on-incomplete` action input. The entry point already read it, but no action manifest declared it.
+- The workflow scanner checks the steps of composite actions (`action.yml` / `action.yaml`) anywhere in the repository.
+- `composer audit` findings for packages on a Composer filter list, such as known malware.
+- The PR comment lists checks that did not run.
+
+### Changed
+- `mode`, report and output inputs that are not set no longer override the config file. A workflow that relied on a config file with a failing `mode` being ignored can now fail.
+- A `--config` path or `config` input that does not exist is now an error instead of a silent fallback to the defaults.
+
+### Security
+- Composer runs with `--no-plugins` and `--no-scripts`. The scanned repository could otherwise run its own code through `composer.json` scripts or a committed plugin. Private repositories that need a Composer plugin to authenticate are now reported as a check that did not run.
+
+### Fixed
+- Workflow scanner: untrusted expressions are found when written with index syntax (`github.event['issue']['title']`, `commits[0]`), inside `format()` with braces, through wildcards, or through `toJSON(github.event)`; `workflow_run.display_title` is covered.
+- Workflow scanner: an empty job or step no longer discards every workflow finding, and many unclosed `${{` no longer take quadratic time.
+- Secret scanner: detects fine-grained GitHub tokens (`github_pat_`), PGP private key blocks, and secrets under quoted keys (JSON, PHP arrays). `"${{ secrets.NAME }}"` is no longer flagged. Unreadable files are reported.
+- Diff mode: files with non-ASCII names, and any file when `cwd` is a subdirectory, were skipped. `npm-shrinkwrap.json` and `requirements-*.txt` style names now trigger dependency scans.
+- `composer audit` failures without a recognised reason are reported as incomplete instead of clean.
+- The first PR comment no longer lists every finding twice.
+
 ## [0.7.0] - 2026-12-25
 
 ### Changed

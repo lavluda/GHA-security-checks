@@ -14,7 +14,7 @@ The project is built as a TypeScript library, CLI, and Docker-backed GitHub Acti
 - Node.js outdated packages via `npm outdated`
 - OSV-Scanner vulnerability results when `osv-scanner` is available
 - Secret and sensitive-file checks
-- GitHub Actions workflow hardening checks
+- GitHub Actions workflow and composite action hardening checks
 - JSON, Markdown, and SARIF reports
 - Pull request comment, job summary, and annotations
 
@@ -123,6 +123,12 @@ Use `--mode diff` to scan changes relative to `origin/main`. In a pull request w
 - `fail-on-critical`: fail only on critical findings
 - `strict`: fail on medium or higher findings, secrets, and workflow risks
 - `custom`: use `failOn` settings from config
+
+In releases after v0.7.0, an action input that you leave unset takes its value from the config file, then the built-in default (`mode: audit`). In v0.7.0 and earlier, set `mode` in the workflow: the action ignores the config file's `mode` and `outputs`.
+
+### Incomplete scans
+
+A check that cannot run (missing tool, timeout, unreadable output) is listed under "Checks that did not run" and does not fail the job by default. To fail the job instead, set `failOnIncomplete: true` in the config file, or the `fail-on-incomplete: true` action input in releases after v0.7.0. This applies in every mode, including `audit`.
 
 ## Pull request security checks
 

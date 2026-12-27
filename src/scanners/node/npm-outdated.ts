@@ -30,7 +30,7 @@ export class NpmOutdatedScanner implements Scanner {
 
     // In diff mode, skip if no Node manifest was changed
     if (context.changedFiles !== undefined) {
-      const manifests = ["package.json", "package-lock.json", "yarn.lock", "pnpm-lock.yaml"];
+      const manifests = ["package.json", "package-lock.json", "npm-shrinkwrap.json", "yarn.lock", "pnpm-lock.yaml"];
       if (!manifests.some((m) => context.changedFiles!.has(m))) {
         return [];
       }

@@ -37,7 +37,8 @@ export class ComposerOutdatedScanner implements Scanner {
     }
 
     // Without --locked Composer inspects the installed vendor/ directory, which is empty on a fresh checkout.
-    const args = ["outdated", "--format=json", "--no-interaction"];
+    // --no-plugins and --no-scripts stop the scanned repository from running its own code through Composer.
+    const args = ["outdated", "--format=json", "--no-interaction", "--no-plugins", "--no-scripts"];
     if (hasFile(context.cwd, "composer.lock")) {
       args.push("--locked");
     }

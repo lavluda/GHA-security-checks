@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { listFiles, matchesAnyGlob } from "../../core/filesystem.js";
 import type { Finding } from "../../core/finding.js";
 import type { Scanner, ScannerContext } from "../../core/scanner.js";
+import { skippedToolFinding } from "../../core/tooling.js";
 
 export class SecretScanner implements Scanner {
   readonly name = "secret-scanner";
@@ -47,6 +48,16 @@ export class SecretScanner implements Scanner {
 
     for (const file of files) {
       const content = safeRead(join(context.cwd, file));
+      if (content === undefined) {
+        push(
+          skippedToolFinding(
+            this.name,
+            `tooling.secret-scanner.unreadable.${file}`,
+            `File could not be read: ${file}`,
+            "The file was not scanned for secrets because it could not be read."
+          )
+        );
+      }
       const text = content !== undefined && !isProbablyBinary(content) ? content : undefined;
 
       if (isExplicitSecretFile(file, text)) {

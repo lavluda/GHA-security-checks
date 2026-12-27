@@ -20,6 +20,15 @@ interface ComposerAuditAdvisory {
 interface ComposerAuditJson {
   advisories?: Record<string, ComposerAuditAdvisory[]>;
   abandoned?: Record<string, string | null | boolean>;
+  /** Packages on a Composer filter list, such as known malware. */
+  filter?: Record<string, ComposerFilterEntry[]>;
+}
+
+interface ComposerFilterEntry {
+  listName?: string;
+  id?: string | null;
+  reason?: string | null;
+  url?: string | null;
 }
 
 export class ComposerAuditScanner implements Scanner {
@@ -43,7 +52,8 @@ export class ComposerAuditScanner implements Scanner {
     }
 
     // Without --locked Composer audits the installed vendor/ directory, which is empty on a fresh checkout.
-    const args = ["audit", "--format=json", "--no-interaction"];
+    // --no-plugins and --no-scripts stop the scanned repository from running its own code through Composer.
+    const args = ["audit", "--format=json", "--no-interaction", "--no-plugins", "--no-scripts"];
     if (hasFile(context.cwd, "composer.lock")) {
       args.push("--locked");
     }
@@ -67,7 +77,33 @@ export class ComposerAuditScanner implements Scanner {
       return [unparsableOutputFinding(this.name, "tooling.composer.audit", "Composer audit", result)];
     }
 
+    const reported = [parsed.advisories, parsed.abandoned, parsed.filter].some(
+      (section) => Object.keys(section ?? {}).length > 0
+    );
+    // Composer failed the audit for a reason this scanner does not know; do not report a clean result.
+    if (result.exitCode !== 0 && !reported) {
+      return [unparsableOutputFinding(this.name, "tooling.composer.audit", "Composer audit", result)];
+    }
+
     const findings: Finding[] = [];
+
+    for (const [packageName, entries] of Object.entries(parsed.filter ?? {})) {
+      for (const entry of entries) {
+        const list = entry.listName ?? "filter";
+        findings.push({
+          id: `composer.filter.${packageName}.${entry.id ?? list}`,
+          ruleId: `composer.filter.${list}`,
+          title: `Composer package on the ${list} list: ${packageName}`,
+          description: entry.reason ?? `Composer flagged ${packageName} through its ${list} list.`,
+          category: "vulnerability",
+          severity: list === "malware" ? "critical" : "high",
+          scanner: this.name,
+          status: "open",
+          packageName,
+          references: entry.url ? [entry.url] : undefined
+        });
+      }
+    }
 
     for (const [packageName, advisories] of Object.entries(parsed.advisories ?? {})) {
       for (const advisory of advisories) {

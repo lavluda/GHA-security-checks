@@ -41,13 +41,13 @@ const defaultSecretPatterns = [
   {
     id: "private-key",
     label: "Private key material",
-    regex: "-----BEGIN (?:RSA |EC |OPENSSH |DSA |PGP )?PRIVATE KEY-----",
+    regex: "-----BEGIN (?:RSA |EC |OPENSSH |DSA |PGP )?PRIVATE KEY(?: BLOCK)?-----",
     severity: "critical" as const
   },
   {
     id: "github-token",
     label: "GitHub token",
-    regex: "gh[pousr]_[A-Za-z0-9_]{36,255}",
+    regex: "(?:gh[pousr]|github_pat)_[A-Za-z0-9_]{36,255}",
     severity: "critical" as const
   },
   {
@@ -59,7 +59,9 @@ const defaultSecretPatterns = [
   {
     id: "generic-secret-assignment",
     label: "Potential secret assignment",
-    regex: "(api[_-]?key|secret|token|password)\\s*[:=]\\s*['\\\"][^'\\\"]{12,}['\\\"]",
+    // Also matches quoted keys (JSON, PHP arrays). A value that is only a `${{ }}` expression is not a secret.
+    regex:
+      "(api[_-]?key|secret|token|password)['\"]?\\s*(?:=>|[:=])\\s*['\"](?!\\$\\{\\{[^'\"}]*\\}\\}['\"])[^'\"]{12,}['\"]",
     severity: "medium" as const
   }
 ];
@@ -206,6 +208,8 @@ export function loadConfig(options: LoadConfigOptions): SecurityCheckConfig {
   return configSchema.parse({
     ...fileConfig,
     ...options.overrides,
+    // Callers pass `undefined` for options the user did not set; that must not hide the config file.
+    mode: options.overrides?.mode ?? fileConfig.mode,
     failOn: {
       ...objectValue(fileConfig.failOn),
       ...options.overrides?.failOn
@@ -237,7 +241,9 @@ export function loadConfig(options: LoadConfigOptions): SecurityCheckConfig {
     },
     outputs: {
       ...objectValue(fileConfig.outputs),
-      ...options.overrides?.outputs
+      ...Object.fromEntries(
+        Object.entries(options.overrides?.outputs ?? {}).filter(([, value]) => value !== undefined)
+      )
     }
   });
 }
@@ -255,6 +261,11 @@ function readConfigFile(cwd: string, configPath?: string): Record<string, unknow
     const raw = readFileSync(path, "utf8");
     const parsed = YAML.parse(raw);
     return typeof parsed === "object" && parsed !== null ? parsed : {};
+  }
+
+  // Falling back to the defaults here would silently drop the policy the user asked for.
+  if (configPath) {
+    throw new Error(`Config file not found: ${configPath}`);
   }
 
   return {};
