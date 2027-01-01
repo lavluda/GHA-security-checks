@@ -3,6 +3,7 @@ import type { Finding } from "../../core/finding.js";
 import { parseJson } from "../../core/json.js";
 import type { Scanner, ScannerContext } from "../../core/scanner.js";
 import { skippedToolFinding, toolUnavailableFinding, unparsableOutputFinding } from "../../core/tooling.js";
+import { runComposer } from "./run-composer.js";
 
 interface ComposerAuditAdvisory {
   advisoryId?: string;
@@ -59,10 +60,7 @@ export class ComposerAuditScanner implements Scanner {
       args.push("--locked");
     }
 
-    const result = await context.toolRunner.run(context.config.tools.composer, args, {
-      cwd: context.cwd,
-      passEnv: /^COMPOSER_/i
-    });
+    const result = await runComposer(context, args);
 
     const unavailable = toolUnavailableFinding(
       this.name,

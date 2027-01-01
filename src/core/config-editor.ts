@@ -6,6 +6,7 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import YAML from "yaml";
 import { configFileCandidates } from "./config.js";
+import { resolveInside } from "./filesystem.js";
 
 export interface SuppressionEntry {
   id?: string;
@@ -22,7 +23,7 @@ export function resolveConfigPath(cwd: string, configPath?: string): string {
 
   for (const candidate of configFileCandidates) {
     const full = resolve(cwd, candidate);
-    if (existsSync(full)) return full;
+    if (existsSync(full)) return resolveInside(cwd, full);
   }
 
   // Default: create gha-security-checks.yml

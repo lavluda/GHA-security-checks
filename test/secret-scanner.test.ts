@@ -127,7 +127,13 @@ describe("SecretScanner — default patterns", () => {
     ["generic-secret-assignment", 'token: "prefix-${{ matrix.x }}-s3cr3t"'],
     ["generic-secret-assignment", "'password' => 'correct horse battery staple'"],
     ["generic-secret-assignment", 'password = "Correct horse 9attery staple"'],
-    ["generic-secret-assignment", '{"secret": "AbcdefGhijklMnopqr"}']
+    ["generic-secret-assignment", '{"secret": "AbcdefGhijklMnopqr"}'],
+    ["generic-secret-assignment", "'password' => 'Password 12345678'"],
+    ["generic-secret-assignment", "'password' => 'Admin 1234567890'"],
+    ["generic-secret-assignment", "'password' => 'Correct horse battery staple'"],
+    ["generic-secret-assignment", "'password' => 'Correct horse battery staple.'"],
+    ["generic-secret-assignment", "'password' => 'The password is 1234567890.'"],
+    ["generic-secret-assignment", "password = 'ABCD EFGH IJKL MNOP'"]
   ])("detects %s in %s", async (pattern, text) => {
     expect(await patternsIn(text)).toEqual([pattern]);
   });

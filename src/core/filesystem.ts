@@ -16,7 +16,7 @@ export function isOutside(root: string, path: string): boolean {
   return fromRoot === ".." || fromRoot.startsWith(`..${sep}`) || isAbsolute(fromRoot);
 }
 
-/** Resolves a path to write to. Throws when it leaves `root`, also through a symlink, or is inside `.git`. */
+/** Resolves a path the scanned repository controls. Throws when it leaves `root`, also through a symlink, or is inside `.git`. */
 export function resolveInside(root: string, path: string): string {
   const target = resolve(root, path);
   let existing = target;
@@ -31,7 +31,7 @@ export function resolveInside(root: string, path: string): string {
     isOutside(realRoot, real) ||
     relative(realRoot, real).toLowerCase().split(sep).includes(".git")
   ) {
-    throw new Error(`Output path must stay inside the scanned directory and outside .git: ${path}`);
+    throw new Error(`Path must stay inside the scanned directory and outside .git: ${path}`);
   }
   return target;
 }

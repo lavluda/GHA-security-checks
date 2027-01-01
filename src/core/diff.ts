@@ -7,7 +7,7 @@ function git(cwd: string, args: string[]): string {
   return execFileSync("git", ["-c", `safe.directory=${cwd}`, ...args], {
     cwd,
     // childEnv also stops git from using a bare repository committed inside the scanned code.
-    env: childEnv(/^SSH_AUTH_SOCK$/),
+    env: childEnv(cwd, /^SSH_AUTH_SOCK$/),
     stdio: ["ignore", "pipe", "ignore"],
     timeout: 60_000
   }).toString();

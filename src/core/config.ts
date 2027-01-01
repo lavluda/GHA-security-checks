@@ -38,10 +38,14 @@ const regexSchema = z.string().refine(
 
 const severitySchema = z.enum(["info", "low", "medium", "high", "critical"]);
 
-// A message such as "The password is incorrect.": words and numbers that start with a capital or non-ASCII letter.
-// Lowercase passphrases and values that mix letters with digits or symbols are still reported.
+// A sentence such as "The password is incorrect.": a capital or non-ASCII first letter, only words and short numbers,
+// final punctuation, and a word that is common in messages or a non-ASCII letter. Anything less clear is reported.
+const messageWord =
+  "(?:\\d{1,3}|[:(]?[a-z\\u0080-\\uffff]+(?:[-_][a-z\\u0080-\\uffff]+)*)[,:;)]?";
 const messageText =
-  "(?:(?-i:[A-Z]|[^\\x00-\\x7f])[a-z\\u0080-\\uffff]*[,.:;!?)]{0,3}(?: (?:\\d+|[:(]?[a-z\\u0080-\\uffff]+(?:[-_][a-z\\u0080-\\uffff]+)*)[,.:;!?)]{0,3})+|[^\\x00-\\x7f]+)['\"]";
+  "(?=(?-i:[A-Z])|[^\\x00-\\x7f])" +
+  "(?=[^'\"]*(?:[^\\x00-\\x7f]|\\b(?:the|this|your|is|are|was|must|please|cannot|not|forgot|invalid|incorrect|required)\\b))" +
+  `${messageWord}(?: ${messageWord})*(?:[.?!]|(?<=[\\u3002\\uff01\\uff1f]))['"]`;
 
 const defaultSecretPatterns = [
   {
@@ -271,6 +275,10 @@ function readConfigFile(cwd: string, configPath?: string): Record<string, unknow
       continue;
     }
 
+    // An input or CLI option may name any file, but a committed symlink may not.
+    if (!configPath) {
+      resolveInside(cwd, path);
+    }
     const raw = readFileSync(path, "utf8");
     const parsed = YAML.parse(raw);
     return typeof parsed === "object" && parsed !== null ? parsed : {};

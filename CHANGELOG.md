@@ -21,6 +21,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Composer runs with `--no-plugins` and `--no-scripts`. The scanned repository could otherwise run its own code through `composer.json` scripts or a committed plugin. Private repositories that need a Composer plugin to authenticate are now reported as a check that did not run.
 - npm checks ignore the scanned repository's `.npmrc`, including one in a parent workspace root. Registry, proxy and credential settings now come only from the workflow: environment variables (`NPM_CONFIG_*`, `NODE_AUTH_TOKEN`, `NPM_TOKEN`) or the runner's user-level npm config. See "Private registries" in the README.
 - npm, Composer, OSV-Scanner and git receive only the environment variables they need. Workflow tokens and other secrets are no longer passed to them.
+- Composer runs without the workflow's credentials and global Composer config, because the scanned `composer.json` decides where requests go. Private Composer repositories are reported as incomplete unless the workflow sets `GHA_SECURITY_CHECKS_COMPOSER_CREDENTIALS: true`. See "Private registries" in the README.
+- Tools are never taken from the scanned repository: `PATH` entries inside it, relative entries and `node_modules/.bin` of parent directories are ignored. A workflow that installs `composer`, `npm` or `osv-scanner` inside the checkout must install it elsewhere.
+- When npm or npx starts the CLI, lowercase `npm_config_*` variables are ignored because they can come from the project. `NPM_CONFIG_*` still works.
+- A config file that is a symlink to a file outside the scanned directory is an error, unless the `config` input or `--config` names it.
 - Git commands do not use a bare repository committed inside the scanned code, and never use the `ext` transport. Diff mode then falls back to a full scan.
 - Report paths in the config file, and the baseline path that `baseline update` writes to, must stay inside the scanned directory and outside `.git`, also through symlinks. Set an action input or CLI option to write a report elsewhere.
 
@@ -31,7 +35,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Diff mode: files with non-ASCII names, and any file when `cwd` is a subdirectory, were skipped. `npm-shrinkwrap.json` and `requirements-*.txt` style names now trigger dependency scans.
 - `composer audit` failures without a recognised reason are reported as incomplete instead of clean.
 - `composer audit` reports repositories it could not reach, and `npm audit` reports a reply without audit totals, as incomplete instead of clean.
-- Secret scanner: messages such as `'password' => 'The provided password is incorrect.'` are no longer flagged.
+- Secret scanner: full sentences such as `'password' => 'The provided password is incorrect.'` are no longer flagged.
+- `composer outdated` results are read when `composer.lock` exists. They were reported as incomplete.
 - The first PR comment no longer lists every finding twice.
 
 ## [0.7.0] - 2026-12-25

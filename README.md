@@ -113,6 +113,12 @@ With `osv-scanner` installed on your PATH, run a local scan and write a Markdown
 npx --yes gha-security-checks@0.7.0 scan --mode audit --markdown-file security-summary.md
 ```
 
+Run `npx` or `npm run` like this only in a repository you trust. npm applies the repository's `.npmrc` before this tool starts, and that file can run code. For other repositories, start from a directory outside the checkout and pass `--cwd`:
+
+```bash
+cd "$(mktemp -d)" && npx --yes gha-security-checks@0.7.0 scan --cwd /path/to/repository
+```
+
 Use `--mode diff` to scan changes relative to `origin/main`. In a pull request workflow, configure checkout with `fetch-depth: 0` so the action can compare against the base branch.
 
 ## Policy Modes
@@ -137,7 +143,20 @@ In releases after v0.7.0, the npm checks ignore the `.npmrc` in the scanned repo
 - JavaScript action or CLI: use `actions/setup-node` with `registry-url` (and `scope`), and set `NODE_AUTH_TOKEN` on the scan step.
 - Any variant: set `NPM_CONFIG_*` variables on the scan step, such as `NPM_CONFIG_REGISTRY`, or `NPM_CONFIG_USERCONFIG` with the path of an npm config file that the workflow writes outside the checkout. The Docker action can only read files mounted into its container.
 
-That file can refer to `${NODE_AUTH_TOKEN}` or `${NPM_TOKEN}`. Other variables are not passed to npm. Composer receives `COMPOSER_*` variables, including `COMPOSER_AUTH`. If `cwd` is one package of an npm workspace, scan the workspace root instead: the lockfile there is not read from a subdirectory.
+That file can refer to `${NODE_AUTH_TOKEN}` or `${NPM_TOKEN}`. Other variables are not passed to npm. If `cwd` is one package of an npm workspace, scan the workspace root instead: the lockfile there is not read from a subdirectory.
+
+Composer runs without credentials, because the scanned `composer.json` chooses repositories, proxies and TLS settings. A private Composer repository is then reported as a check that did not run. To pass `COMPOSER_*` variables, including `COMPOSER_AUTH`, and your user-level Composer config, set this on the scan step:
+
+```yaml
+env:
+  GHA_SECURITY_CHECKS_COMPOSER_CREDENTIALS: "true"
+```
+
+Set it only when you trust everyone who can change the scanned code. Do not set it for pull requests from forks: a changed `composer.json` can send these credentials to another server.
+
+### What a scanned repository can still change
+
+The scanned repository can hide its own findings, for example with the config file, a baseline, `osv-scanner.toml`, `.gitignore`, or Composer's audit and repository settings. Review changes to these files.
 
 ## Pull request security checks
 

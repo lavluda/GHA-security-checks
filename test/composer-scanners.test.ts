@@ -85,6 +85,16 @@ describe("ComposerOutdatedScanner", () => {
     ]);
   });
 
+  it("reads the reply Composer gives for --locked", async () => {
+    const cwd = await tempProject({ "composer.json": "{}", "composer.lock": "{}" });
+    const findings = await new ComposerOutdatedScanner().scan({
+      cwd,
+      config: loadConfig({ cwd }),
+      toolRunner: runnerReturning(0, { locked: [{ name: "a/a", version: "1.0.0", latest: "2.0.0" }] })
+    });
+    expect(findings).toMatchObject([{ id: "composer.outdated.a/a", status: "open" }]);
+  });
+
   it("uses distinct tooling ids from the audit scanner", async () => {
     const cwd = await tempProject({ "composer.json": "{}" });
     const findings = await new ComposerOutdatedScanner().scan({

@@ -18,6 +18,10 @@ export interface ToolRunOptions {
   timeoutMs?: number;
   /** Extra environment variables the tool may see, such as the credentials of its own registry. */
   passEnv?: RegExp;
+  /** Values that replace the inherited environment variables. */
+  env?: Record<string, string>;
+  /** The scanned directory when it is not `cwd`. Tools are never taken from it. */
+  scannedDir?: string;
 }
 
 export interface ToolRunner {
@@ -29,7 +33,7 @@ export class ChildProcessToolRunner implements ToolRunner {
     return new Promise((resolve) => {
       const child = spawn(command, args, {
         cwd: options.cwd,
-        env: childEnv(options.passEnv),
+        env: { ...childEnv(options.scannedDir ?? options.cwd ?? process.cwd(), options.passEnv), ...options.env },
         shell: false,
         windowsHide: true
       });

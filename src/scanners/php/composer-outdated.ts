@@ -3,6 +3,7 @@ import type { Finding } from "../../core/finding.js";
 import { parseJson } from "../../core/json.js";
 import type { Scanner, ScannerContext } from "../../core/scanner.js";
 import { toolUnavailableFinding, unparsableOutputFinding } from "../../core/tooling.js";
+import { runComposer } from "./run-composer.js";
 
 interface ComposerOutdatedPackage {
   name?: string;
@@ -14,6 +15,8 @@ interface ComposerOutdatedPackage {
 
 interface ComposerOutdatedJson {
   installed?: ComposerOutdatedPackage[];
+  /** Used instead of `installed` with --locked. */
+  locked?: ComposerOutdatedPackage[];
 }
 
 export class ComposerOutdatedScanner implements Scanner {
@@ -43,10 +46,7 @@ export class ComposerOutdatedScanner implements Scanner {
       args.push("--locked");
     }
 
-    const result = await context.toolRunner.run(context.config.tools.composer, args, {
-      cwd: context.cwd,
-      passEnv: /^COMPOSER_/i
-    });
+    const result = await runComposer(context, args);
 
     const unavailable = toolUnavailableFinding(
       this.name,
@@ -59,13 +59,14 @@ export class ComposerOutdatedScanner implements Scanner {
     }
 
     const parsed = parseJson<ComposerOutdatedJson>(result.stdout);
-    if (result.exitCode !== 0 || !Array.isArray(parsed?.installed)) {
+    const packages = parsed?.locked ?? parsed?.installed;
+    if (result.exitCode !== 0 || !Array.isArray(packages)) {
       return [
         unparsableOutputFinding(this.name, "tooling.composer.outdated", "Composer outdated", result)
       ];
     }
 
-    return (parsed.installed ?? [])
+    return packages
       .filter((pkg) => pkg.name && pkg.version && pkg.latest && pkg.version !== pkg.latest)
       .map((pkg) => ({
         id: `composer.outdated.${pkg.name}`,

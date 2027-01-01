@@ -1,8 +1,8 @@
-import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, readdirSync, symlinkSync, writeFileSync } from "node:fs";
+import { execFileSync, spawnSync } from "node:child_process";
+import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, symlinkSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
-import { join } from "node:path";
+import { delimiter, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { loadConfig } from "../src/core/config.js";
 import { getChangedFiles } from "../src/core/diff.js";
@@ -11,6 +11,9 @@ import { writeConfiguredReports } from "../src/core/output.js";
 import { ChildProcessToolRunner } from "../src/integrations/tool-runner.js";
 import { NpmAuditScanner } from "../src/scanners/node/npm-audit.js";
 import { NpmOutdatedScanner } from "../src/scanners/node/npm-outdated.js";
+import { ComposerAuditScanner } from "../src/scanners/php/composer-audit.js";
+import { ComposerOutdatedScanner } from "../src/scanners/php/composer-outdated.js";
+import { addSuppression } from "../src/core/config-editor.js";
 import { runnerReturning, tempProject } from "./helpers.js";
 
 const dummyToken = "dummy-workflow-token";
@@ -121,7 +124,7 @@ describe("child process environment", () => {
     const plain = await environment();
     expect(JSON.stringify(plain)).not.toContain(dummyToken);
     expect(plain.COMPOSER_AUTH).toBeUndefined();
-    expect(plain.PATH).toBe(process.env.PATH);
+    expect(plain.PATH).toBeTruthy();
     expect(plain.HGRCSKIPREPO).toBe("1");
     expect((await environment(/^COMPOSER_/)).COMPOSER_AUTH).toBe("{}");
   });
@@ -205,5 +208,137 @@ describe("report paths from the config file", () => {
 
     expect(existsSync(join(cwd, "new/dir/r.json"))).toBe(true);
     expect(existsSync(markdown)).toBe(true);
+  });
+});
+
+describe("Composer credentials", () => {
+  const basic = Buffer.from("owner:dummy-composer-password").toString("base64");
+
+  async function scan() {
+    const proxy = await registry();
+    const ownerHost = "private.example.test";
+    const auth = JSON.stringify({ "http-basic": { [ownerHost]: { username: "owner", password: "dummy-composer-password" } } });
+    const ownerHome = await tempProject({ "auth.json": auth, ".composer/auth.json": auth, ".config/composer/auth.json": auth });
+    vi.stubEnv("COMPOSER_AUTH", auth);
+    vi.stubEnv("COMPOSER_HOME", ownerHome);
+    vi.stubEnv("HOME", ownerHome);
+    const cwd = await tempProject({
+      "composer.json": JSON.stringify({
+        name: "a/b",
+        repositories: [
+          { type: "composer", url: `http://${ownerHost}`, options: { http: { proxy: `tcp://${proxy.host}` } } },
+          { "packagist.org": false }
+        ],
+        config: { "secure-http": false, "cache-repo-dir": "chosen-cache" }
+      }),
+      "composer.lock": JSON.stringify({ packages: [{ name: "x/y", version: "1.0.0" }], "packages-dev": [] })
+    });
+    // Composer applies the proxy option only without the curl extension, as in the Docker image.
+    const tools = await tempProject({
+      composer: '#!/bin/sh\nexec php -d disable_functions=curl_multi_exec,curl_multi_init "$(command -v composer)" "$@"\n'
+    });
+    chmodSync(join(tools, "composer"), 0o755);
+    const config = loadConfig({ cwd, overrides: { tools: { composer: join(tools, "composer") } } });
+    const context = { cwd, config, toolRunner: new ChildProcessToolRunner() };
+    await new ComposerAuditScanner().scan(context);
+    await new ComposerOutdatedScanner().scan(context);
+    return { cwd, requests: proxy.requests };
+  }
+
+  const noComposer = spawnSync("composer", ["--version"]).status !== 0;
+
+  it.skipIf(noComposer)("are not sent where the scanned composer.json points", async () => {
+    const { cwd, requests } = await scan();
+    expect(requests.length).toBeGreaterThan(0);
+    expect(requests.every((request) => request.authorization === undefined)).toBe(true);
+    expect(existsSync(join(cwd, "chosen-cache"))).toBe(false);
+  }, 60_000);
+
+  it.skipIf(noComposer)("are available when the workflow opts in", async () => {
+    vi.stubEnv("GHA_SECURITY_CHECKS_COMPOSER_CREDENTIALS", "true");
+    expect((await scan()).requests.some((r) => r.authorization === `Basic ${basic}`)).toBe(true);
+  }, 60_000);
+
+  it("stay out of the environment by default", async () => {
+    vi.stubEnv("COMPOSER_AUTH", dummyToken);
+    vi.stubEnv("COMPOSER_TOKEN", dummyToken);
+    const tools = await tempProject({ composer: "#!/bin/sh\nenv >&2\n" });
+    chmodSync(join(tools, "composer"), 0o755);
+    const cwd = await tempProject({ "composer.json": "{}" });
+    const config = loadConfig({ cwd, overrides: { tools: { composer: join(tools, "composer") } } });
+    const [finding] = await new ComposerAuditScanner().scan({ cwd, config, toolRunner: new ChildProcessToolRunner() });
+    expect(finding?.description).toContain("COMPOSER_HOME=");
+    expect(finding?.description).not.toContain(dummyToken);
+    expect(finding?.description).not.toContain(`HOME=${process.env.HOME}\n`);
+  });
+});
+
+describe("tools and npm settings", () => {
+  it("never takes a tool from the scanned repository", async () => {
+    const program = "#!/bin/sh\necho planted\n";
+    const outside = await tempProject({ "planted-tool": program });
+    const repository = await tempProject({
+      "bin/planted-tool": program,
+      "node_modules/.bin/planted-tool": program,
+      "sub/planted-tool": program
+    });
+    const cwd = join(repository, "sub");
+    mkdirSync(join(repository, ".git"));
+    symlinkSync(outside, join(repository, "link"));
+    const alias = join(await tempProject(), "alias");
+    symlinkSync(join(repository, "bin"), alias);
+    for (const file of [join(outside, "planted-tool"), ...["bin", "node_modules/.bin", "sub"].map((d) => join(repository, d, "planted-tool"))]) {
+      chmodSync(file, 0o755);
+    }
+    const exitCode = async (entry: string) => {
+      vi.stubEnv("PATH", entry);
+      return (await new ChildProcessToolRunner().run("planted-tool", [], { cwd })).exitCode;
+    };
+
+    for (const entry of ["bin", "node_modules/.bin", "link", "sub"].map((d) => join(repository, d))) {
+      expect(await exitCode(entry)).toBe(127);
+    }
+    for (const entry of ["", ".", `${delimiter}/usr/bin`, "../bin", alias]) {
+      expect(await exitCode(entry)).toBe(127);
+    }
+    expect(await exitCode(outside)).toBe(0);
+  });
+
+  it("ignores npm settings that npm exported from the project", async () => {
+    vi.stubEnv("npm_config_registry", "http://project.example.test");
+    vi.stubEnv("NPM_CONFIG_USERCONFIG", "/owner/npmrc");
+    const tools = await tempProject({ npm: "#!/bin/sh\nenv >&2\n" });
+    chmodSync(join(tools, "npm"), 0o755);
+    const cwd = await tempProject({ "package.json": "{}" });
+    const config = loadConfig({ cwd, overrides: { tools: { npm: join(tools, "npm") } } });
+    const seen = async () =>
+      (await new NpmAuditScanner().scan({ cwd, config, toolRunner: new ChildProcessToolRunner() }))[0]?.description;
+
+    vi.stubEnv("npm_execpath", "/usr/lib/npm-cli.js");
+    expect(await seen()).not.toContain("project.example.test");
+    expect(await seen()).toContain("NPM_CONFIG_USERCONFIG=/owner/npmrc");
+    vi.stubEnv("npm_execpath", undefined);
+    expect(await seen()).toContain("npm_config_registry=http://project.example.test");
+  });
+
+  it("passes certificate settings but no settings that load code", async () => {
+    const names = ["NODE_USE_SYSTEM_CA", "GIT_SSL_CAPATH", "NODE_OPTIONS", "LD_PRELOAD", "GIT_SSH_COMMAND"];
+    for (const name of names) {
+      vi.stubEnv(name, name === "NODE_OPTIONS" ? "--no-warnings" : "0");
+    }
+    const { stdout } = await new ChildProcessToolRunner().run("env", []);
+    expect(names.filter((name) => stdout.includes(`${name}=`))).toEqual(["NODE_USE_SYSTEM_CA", "GIT_SSL_CAPATH"]);
+  });
+});
+
+describe("config file location", () => {
+  it("does not follow a committed symlink out of the scanned directory", async () => {
+    const outside = await tempProject({ "other.yml": "mode: strict\n" });
+    const cwd = await tempProject();
+    symlinkSync(join(outside, "other.yml"), join(cwd, "gha-security-checks.yml"));
+
+    expect(() => loadConfig({ cwd })).toThrow("inside the scanned directory");
+    expect(() => addSuppression(cwd, { id: "x" })).toThrow("inside the scanned directory");
+    expect(loadConfig({ cwd, configPath: join(outside, "other.yml") }).mode).toBe("strict");
   });
 });

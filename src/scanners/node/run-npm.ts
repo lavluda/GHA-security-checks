@@ -1,6 +1,7 @@
 import { mkdtempSync, readdirSync, rmSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { env } from "node:process";
 import type { ScannerContext } from "../../core/scanner.js";
 import type { ToolResult } from "../../integrations/tool-runner.js";
 
@@ -19,8 +20,12 @@ export async function runNpm(context: ScannerContext, args: string[]): Promise<T
     }
     return await context.toolRunner.run(context.config.tools.npm, args, {
       cwd: directory,
+      scannedDir: context.cwd,
       // The workflow owner's own npm settings, including the variables actions/setup-node uses.
-      passEnv: /^(?:npm_config_.+|NODE_AUTH_TOKEN|NPM_TOKEN)$/i
+      // When npm or npx started this process, lowercase npm_config_* names can come from the project's .npmrc.
+      passEnv: env.npm_execpath
+        ? /^(?:NPM_CONFIG_.+|NODE_AUTH_TOKEN|NPM_TOKEN)$/
+        : /^(?:npm_config_.+|NODE_AUTH_TOKEN|NPM_TOKEN)$/i
     });
   } finally {
     rmSync(directory, { recursive: true, force: true });
