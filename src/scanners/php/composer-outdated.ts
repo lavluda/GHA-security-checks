@@ -44,7 +44,8 @@ export class ComposerOutdatedScanner implements Scanner {
     }
 
     const result = await context.toolRunner.run(context.config.tools.composer, args, {
-      cwd: context.cwd
+      cwd: context.cwd,
+      passEnv: /^COMPOSER_/i
     });
 
     const unavailable = toolUnavailableFinding(

@@ -7,6 +7,7 @@ import {
   toolUnavailableFinding,
   unparsableOutputFinding
 } from "../../core/tooling.js";
+import { runNpm } from "./run-npm.js";
 
 interface NpmAuditVulnerability {
   name?: string;
@@ -20,6 +21,7 @@ interface NpmAuditVulnerability {
 
 interface NpmAuditJson {
   vulnerabilities?: Record<string, NpmAuditVulnerability>;
+  metadata?: { vulnerabilities?: Record<string, number> };
   error?: { code?: string; summary?: string; detail?: string };
 }
 
@@ -50,11 +52,7 @@ export class NpmAuditScanner implements Scanner {
       }
     }
 
-    const result = await context.toolRunner.run(
-      context.config.tools.npm,
-      ["audit", "--json"],
-      { cwd: context.cwd }
-    );
+    const result = await runNpm(context, ["audit", "--json"]);
 
     const unavailable = toolUnavailableFinding(this.name, "tooling.npm.audit", "npm audit", result);
     if (unavailable) {
@@ -79,6 +77,8 @@ export class NpmAuditScanner implements Scanner {
 
     if (!parsed.vulnerabilities || typeof parsed.vulnerabilities !== "object" ||
       Array.isArray(parsed.vulnerabilities) ||
+      // A completed audit always has these totals, so an empty reply without them is not a clean result.
+      (Object.keys(parsed.vulnerabilities).length === 0 && !parsed.metadata?.vulnerabilities) ||
       (result.exitCode !== 0 && (result.exitCode !== 1 || Object.keys(parsed.vulnerabilities).length === 0))) {
       return [unparsableOutputFinding(this.name, "tooling.npm.audit", "npm audit", result)];
     }

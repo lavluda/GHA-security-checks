@@ -72,7 +72,7 @@ jobs:
           mkdir "$fixture/bin"
           printf '%s\n' '{"name":"scan-fixture","version":"1.0.0"}' > "$fixture/package.json"
           printf '%s\n' 'scanners: { osv: false }' > "$fixture/gha-security-checks.yml"
-          printf '%s\n' '#!/bin/sh' 'printf "%s\n" "{\"vulnerabilities\":{}}"' > "$fixture/bin/npm"
+          printf '%s\n' '#!/bin/sh' 'printf "%s\n" "{\"vulnerabilities\":{},\"metadata\":{\"vulnerabilities\":{\"total\":0}}}"' > "$fixture/bin/npm"
           chmod +x "$fixture/bin/npm"
           scan() {
             docker run --rm --volume "$fixture:/fixture:ro" \

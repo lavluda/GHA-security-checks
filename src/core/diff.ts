@@ -1,10 +1,13 @@
 import { execFileSync } from "node:child_process";
 import { env } from "node:process";
+import { childEnv } from "./child-env.js";
 
 function git(cwd: string, args: string[]): string {
   // safe.directory: inside the Docker action the workspace is owned by a different user than root.
   return execFileSync("git", ["-c", `safe.directory=${cwd}`, ...args], {
     cwd,
+    // childEnv also stops git from using a bare repository committed inside the scanned code.
+    env: childEnv(/^SSH_AUTH_SOCK$/),
     stdio: ["ignore", "pipe", "ignore"],
     timeout: 60_000
   }).toString();
@@ -36,6 +39,7 @@ function resolveBase(cwd: string): string {
       git(cwd, [
         "fetch",
         "--no-tags",
+        "--no-recurse-submodules",
         "--depth=100",
         "origin",
         `+refs/heads/${baseRef}:refs/remotes/origin/${baseRef}`

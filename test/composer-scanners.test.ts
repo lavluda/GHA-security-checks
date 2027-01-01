@@ -136,4 +136,25 @@ describe("Composer scanners — untrusted repositories and unknown failures", ()
     });
     expect(findings).toMatchObject([{ status: "skipped", category: "tooling" }]);
   });
+
+  it.each([0, 1])("reports unreachable repositories as incomplete (exit code %i)", async (exitCode) => {
+    const cwd = await tempProject({ "composer.json": "{}" });
+    const findings = await new ComposerAuditScanner().scan({
+      cwd,
+      config: loadConfig({ cwd }),
+      toolRunner: runnerReturning(exitCode, {
+        ...auditJson,
+        abandoned: [],
+        "unreachable-repositories": ["https://repo.example.com could not be loaded"]
+      })
+    });
+    expect(findings).toMatchObject([
+      {
+        id: "tooling.composer.audit.unreachable",
+        status: "skipped",
+        description: "https://repo.example.com could not be loaded"
+      },
+      { id: "composer.audit.symfony/http-foundation.PKSA-1234", status: "open" }
+    ]);
+  });
 });

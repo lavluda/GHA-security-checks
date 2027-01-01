@@ -124,12 +124,23 @@ describe("SecretScanner — default patterns", () => {
     ["private-key", "-----BEGIN PGP PRIVATE KEY BLOCK-----"],
     ["generic-secret-assignment", '{"password": "s3cr3t-value-12345"}'],
     ["generic-secret-assignment", "'api_key' => 's3cr3t-value-12345'"],
-    ["generic-secret-assignment", 'token: "prefix-${{ matrix.x }}-s3cr3t"']
+    ["generic-secret-assignment", 'token: "prefix-${{ matrix.x }}-s3cr3t"'],
+    ["generic-secret-assignment", "'password' => 'correct horse battery staple'"],
+    ["generic-secret-assignment", 'password = "Correct horse 9attery staple"'],
+    ["generic-secret-assignment", '{"secret": "AbcdefGhijklMnopqr"}']
   ])("detects %s in %s", async (pattern, text) => {
     expect(await patternsIn(text)).toEqual([pattern]);
   });
 
-  it.each(['token: "${{ secrets.GITHUB_TOKEN }}"', '{"token": "", "description": "a longer value"}'])(
+  it.each([
+    'token: "${{ secrets.GITHUB_TOKEN }}"',
+    '{"token": "", "description": "a longer value"}',
+    "'password' => 'The provided password is incorrect.'",
+    "'password' => 'The :attribute must be at least 8 characters.'",
+    '{"password": "Forgot password?"}',
+    "'password' => 'Le mot de passe donné est incorrect.'",
+    "'password' => 'パスワードが正しくありません。'"
+  ])(
     "does not flag %s",
     async (text) => {
       expect(await patternsIn(text)).toEqual([]);

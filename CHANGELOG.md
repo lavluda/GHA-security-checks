@@ -19,6 +19,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Security
 - Composer runs with `--no-plugins` and `--no-scripts`. The scanned repository could otherwise run its own code through `composer.json` scripts or a committed plugin. Private repositories that need a Composer plugin to authenticate are now reported as a check that did not run.
+- npm checks ignore the scanned repository's `.npmrc`, including one in a parent workspace root. Registry, proxy and credential settings now come only from the workflow: environment variables (`NPM_CONFIG_*`, `NODE_AUTH_TOKEN`, `NPM_TOKEN`) or the runner's user-level npm config. See "Private registries" in the README.
+- npm, Composer, OSV-Scanner and git receive only the environment variables they need. Workflow tokens and other secrets are no longer passed to them.
+- Git commands do not use a bare repository committed inside the scanned code, and never use the `ext` transport. Diff mode then falls back to a full scan.
+- Report paths in the config file, and the baseline path that `baseline update` writes to, must stay inside the scanned directory and outside `.git`, also through symlinks. Set an action input or CLI option to write a report elsewhere.
 
 ### Fixed
 - Workflow scanner: untrusted expressions are found when written with index syntax (`github.event['issue']['title']`, `commits[0]`), inside `format()` with braces, through wildcards, or through `toJSON(github.event)`; `workflow_run.display_title` is covered.
@@ -26,6 +30,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Secret scanner: detects fine-grained GitHub tokens (`github_pat_`), PGP private key blocks, and secrets under quoted keys (JSON, PHP arrays). `"${{ secrets.NAME }}"` is no longer flagged. Unreadable files are reported.
 - Diff mode: files with non-ASCII names, and any file when `cwd` is a subdirectory, were skipped. `npm-shrinkwrap.json` and `requirements-*.txt` style names now trigger dependency scans.
 - `composer audit` failures without a recognised reason are reported as incomplete instead of clean.
+- `composer audit` reports repositories it could not reach, and `npm audit` reports a reply without audit totals, as incomplete instead of clean.
+- Secret scanner: messages such as `'password' => 'The provided password is incorrect.'` are no longer flagged.
 - The first PR comment no longer lists every finding twice.
 
 ## [0.7.0] - 2026-12-25

@@ -130,6 +130,15 @@ In releases after v0.7.0, an action input that you leave unset takes its value f
 
 A check that cannot run (missing tool, timeout, unreadable output) is listed under "Checks that did not run" and does not fail the job by default. To fail the job instead, set `failOnIncomplete: true` in the config file, or the `fail-on-incomplete: true` action input in releases after v0.7.0. This applies in every mode, including `audit`.
 
+### Private registries
+
+In releases after v0.7.0, the npm checks ignore the `.npmrc` in the scanned repository, so a pull request cannot choose where requests go. Configure a private registry in the workflow instead:
+
+- JavaScript action or CLI: use `actions/setup-node` with `registry-url` (and `scope`), and set `NODE_AUTH_TOKEN` on the scan step.
+- Any variant: set `NPM_CONFIG_*` variables on the scan step, such as `NPM_CONFIG_REGISTRY`, or `NPM_CONFIG_USERCONFIG` with the path of an npm config file that the workflow writes outside the checkout. The Docker action can only read files mounted into its container.
+
+That file can refer to `${NODE_AUTH_TOKEN}` or `${NPM_TOKEN}`. Other variables are not passed to npm. Composer receives `COMPOSER_*` variables, including `COMPOSER_AUTH`. If `cwd` is one package of an npm workspace, scan the workspace root instead: the lockfile there is not read from a subdirectory.
+
 ## Pull request security checks
 
 The required **Docker build smoke test** check runs a security scan on pull requests. Open high or critical findings and incomplete scans fail the check and block merges into `main`. Expected skips, such as Composer checks in a repository without a Composer manifest or `npm outdated` on a fresh checkout, do not block merges.
@@ -144,6 +153,8 @@ Copy `gha-security-checks.example.yml` to one of:
 - `gha-security-checks.yaml`
 - `.gha-security-checks.yml`
 - `.gha-security-checks.yaml`
+
+Report paths in this file must stay inside the scanned directory and outside `.git`. To write a report elsewhere, use the action inputs or CLI options.
 
 Example:
 

@@ -7,6 +7,7 @@ import {
   toolUnavailableFinding,
   unparsableOutputFinding
 } from "../../core/tooling.js";
+import { runNpm } from "./run-npm.js";
 
 interface NpmOutdatedPackage {
   current?: string;
@@ -49,11 +50,7 @@ export class NpmOutdatedScanner implements Scanner {
       ];
     }
 
-    const result = await context.toolRunner.run(
-      context.config.tools.npm,
-      ["outdated", "--json"],
-      { cwd: context.cwd }
-    );
+    const result = await runNpm(context, ["outdated", "--json"]);
 
     const unavailable = toolUnavailableFinding(
       this.name,

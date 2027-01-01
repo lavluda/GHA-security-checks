@@ -2,7 +2,7 @@ import { hasFile } from "../../core/filesystem.js";
 import type { Finding } from "../../core/finding.js";
 import { parseJson } from "../../core/json.js";
 import type { Scanner, ScannerContext } from "../../core/scanner.js";
-import { toolUnavailableFinding, unparsableOutputFinding } from "../../core/tooling.js";
+import { skippedToolFinding, toolUnavailableFinding, unparsableOutputFinding } from "../../core/tooling.js";
 
 interface ComposerAuditAdvisory {
   advisoryId?: string;
@@ -22,6 +22,7 @@ interface ComposerAuditJson {
   abandoned?: Record<string, string | null | boolean>;
   /** Packages on a Composer filter list, such as known malware. */
   filter?: Record<string, ComposerFilterEntry[]>;
+  "unreachable-repositories"?: string[];
 }
 
 interface ComposerFilterEntry {
@@ -59,7 +60,8 @@ export class ComposerAuditScanner implements Scanner {
     }
 
     const result = await context.toolRunner.run(context.config.tools.composer, args, {
-      cwd: context.cwd
+      cwd: context.cwd,
+      passEnv: /^COMPOSER_/i
     });
 
     const unavailable = toolUnavailableFinding(
@@ -81,11 +83,23 @@ export class ComposerAuditScanner implements Scanner {
       (section) => Object.keys(section ?? {}).length > 0
     );
     // Composer failed the audit for a reason this scanner does not know; do not report a clean result.
-    if (result.exitCode !== 0 && !reported) {
+    if (result.exitCode !== 0 && !reported && !parsed["unreachable-repositories"]) {
       return [unparsableOutputFinding(this.name, "tooling.composer.audit", "Composer audit", result)];
     }
 
     const findings: Finding[] = [];
+
+    const unreachable = Object.values(parsed["unreachable-repositories"] ?? {});
+    if (unreachable.length > 0) {
+      findings.push(
+        skippedToolFinding(
+          this.name,
+          "tooling.composer.audit.unreachable",
+          "Composer audit could not reach every repository",
+          unreachable.join("\n")
+        )
+      );
+    }
 
     for (const [packageName, entries] of Object.entries(parsed.filter ?? {})) {
       for (const entry of entries) {

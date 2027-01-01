@@ -1,5 +1,5 @@
-import { existsSync, readdirSync, statSync } from "node:fs";
-import { join, relative } from "node:path";
+import { existsSync, lstatSync, readdirSync, realpathSync, statSync } from "node:fs";
+import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 
 export interface WalkOptions {
   root: string;
@@ -9,6 +9,31 @@ export interface WalkOptions {
 
 export function hasFile(root: string, file: string): boolean {
   return existsSync(join(root, file));
+}
+
+export function isOutside(root: string, path: string): boolean {
+  const fromRoot = relative(root, path);
+  return fromRoot === ".." || fromRoot.startsWith(`..${sep}`) || isAbsolute(fromRoot);
+}
+
+/** Resolves a path to write to. Throws when it leaves `root`, also through a symlink, or is inside `.git`. */
+export function resolveInside(root: string, path: string): string {
+  const target = resolve(root, path);
+  let existing = target;
+  // lstat also sees a dangling symlink, which a write would follow; realpath then throws.
+  while (!lstatSync(existing, { throwIfNoEntry: false })) {
+    existing = dirname(existing);
+  }
+  const realRoot = realpathSync(root);
+  const real = join(realpathSync(existing), relative(existing, target));
+  if (
+    isOutside(resolve(root), target) ||
+    isOutside(realRoot, real) ||
+    relative(realRoot, real).toLowerCase().split(sep).includes(".git")
+  ) {
+    throw new Error(`Output path must stay inside the scanned directory and outside .git: ${path}`);
+  }
+  return target;
 }
 
 export function listFiles(options: WalkOptions): string[] {
