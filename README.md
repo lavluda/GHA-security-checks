@@ -136,6 +136,8 @@ In releases after v0.7.0, an action input that you leave unset takes its value f
 
 A check that cannot run (missing tool, timeout, unreadable output) is listed under "Checks that did not run" and does not fail the job by default. To fail the job instead, set `failOnIncomplete: true` in the config file, or the `fail-on-incomplete: true` action input in releases after v0.7.0. This applies in every mode, including `audit`.
 
+`npm audit` cannot read the lockfiles of pnpm and Yarn, so set `node.npmAudit: false` in the config file of these projects when incomplete scans fail the job. OSV-Scanner still checks their lockfiles. Composer projects that require only PHP have no packages to check and are reported as incomplete.
+
 ### Private registries
 
 In releases after v0.7.0, the npm checks ignore the `.npmrc` in the scanned repository, so a pull request cannot choose where requests go. Configure a private registry in the workflow instead:

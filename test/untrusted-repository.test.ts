@@ -514,3 +514,71 @@ describe("links and lockfiles that a tool would skip or follow", () => {
     expect(findings.filter((finding) => finding.status === "skipped")).toHaveLength(incomplete);
   });
 });
+
+describe("links that stay inside the repository", () => {
+  async function monorepo() {
+    const root = await tempProject({
+      "packages/a/package.json": "{}",
+      "packages/b/package.json": "{}",
+      "packages/b/composer.json": "{}"
+    });
+    return { root, cwd: join(root, "packages/b") };
+  }
+
+  async function calls(cwd: string) {
+    const toolRunner = runnerReturning(0, { vulnerabilities: {}, metadata: { vulnerabilities: {} }, advisories: {} });
+    const scanners = [new NpmAuditScanner(), new ComposerAuditScanner()];
+    const { findings } = await new ScannerEngine(scanners).run({ cwd, config: loadConfig({ cwd }), toolRunner });
+    return { ran: toolRunner.calls.length, skipped: findings.length };
+  }
+
+  it("lets npm and Composer run in a subdirectory", async () => {
+    const { root, cwd } = await monorepo();
+    mkdirSync(join(root, ".git"));
+    symlinkSync("../a", join(cwd, "lib"));
+    expect(await calls(cwd)).toEqual({ ran: 2, skipped: 0 });
+  });
+
+  it("still refuses links out of the repository, into .git, or out of cwd without a repository", async () => {
+    const outside = await tempProject({ "package.json": "{}" });
+    for (const [target, git] of [[outside, true], ["../../.git", true], ["../a", false]] as const) {
+      const { root, cwd } = await monorepo();
+      if (git) {
+        mkdirSync(join(root, ".git"));
+      }
+      symlinkSync(target, join(cwd, "lib"));
+      expect(await calls(cwd)).toEqual({ ran: 0, skipped: 2 });
+    }
+
+    const { root, cwd } = await monorepo();
+    mkdirSync(join(root, ".git"));
+    writeFileSync(join(root, ".git/config"), "");
+    symlinkSync("../../.git/config", join(cwd, "composer.lock"));
+    symlinkSync("../../.git/config", join(cwd, "package-lock.json"));
+    expect(await calls(cwd)).toEqual({ ran: 0, skipped: 2 });
+  });
+
+  it("reports a linked dependency file only when OSV-Scanner did not read its target", async () => {
+    const outside = await tempProject({ "go.mod": "" });
+    const cwd = await tempProject({
+      "package-lock.json": "{}",
+      "requirements.txt": "",
+      "ignored/poetry.lock": "",
+      "a/keep": ""
+    });
+    symlinkSync("../package-lock.json", join(cwd, "a/package-lock.json"));
+    symlinkSync("../requirements.txt", join(cwd, "a/requirements-dev.txt"));
+    symlinkSync("../ignored/poetry.lock", join(cwd, "a/poetry.lock"));
+    symlinkSync("../package-lock.json", join(cwd, "a/Cargo.lock"));
+    symlinkSync(join(outside, "go.mod"), join(cwd, "a/go.mod"));
+    symlinkSync("missing", join(cwd, "a/uv.lock"));
+    const source = (file: string) => ({ source: { path: join(cwd, file), type: "lockfile" }, packages: [] });
+    const toolRunner = runnerReturning(0, { results: [source("package-lock.json"), source("requirements.txt")] });
+
+    const findings = await new OsvScanner().scan({ cwd, config: loadConfig({ cwd }), toolRunner });
+
+    expect(toolRunner.calls[0]?.args).toContain("--all-packages");
+    expect(findings).toMatchObject([{ id: "tooling.osv-scanner.linked-files", status: "skipped" }]);
+    expect(findings[0]?.description.split("\n").sort()).toEqual(["a/Cargo.lock", "a/go.mod", "a/poetry.lock", "a/uv.lock"]);
+  });
+});

@@ -1,24 +1,17 @@
 import { existsSync, realpathSync } from "node:fs";
-import { delimiter, dirname, isAbsolute, join, resolve } from "node:path";
+import { delimiter, isAbsolute, join, resolve } from "node:path";
 import { env } from "node:process";
-import { isOutside } from "./filesystem.js";
+import { isOutside, repositoryRoot, withParents } from "./filesystem.js";
 
 /** Variables the tools need to start and reach the network. Anything else may be a secret and stays out. */
 const passedNames =
   /^(?:PATH|PATHEXT|HOME|USER|LOGNAME|USERPROFILE|APPDATA|LOCALAPPDATA|PROGRAMDATA|SYSTEMROOT|SYSTEMDRIVE|WINDIR|COMSPEC|TMPDIR|TMP|TEMP|TZ|LANG|LC_\w+|XDG_\w+|(?:HTTPS?|ALL|NO)_PROXY|SSL_CERT_(?:FILE|DIR)|NODE_EXTRA_CA_CERTS|NODE_USE_SYSTEM_CA|GIT_SSL_CA(?:INFO|PATH)|PHPRC|PHP_INI_SCAN_DIR|OSV_SCANNER_\w+)$/i;
 
-/** `path` and all its parent directories. */
-function withParents(path: string): string[] {
-  const parent = dirname(path);
-  return parent === path ? [path] : [path, ...withParents(parent)];
-}
-
 /** PATH without entries the scanned repository controls, so it cannot supply its own `composer` or `git`. */
 function safePath(scannedDir: string): string {
   const parents = withParents(realpathSync(scannedDir));
-  const repository = parents.find((directory) => existsSync(join(directory, ".git"))) ?? parents[0]!;
   // npm and npx add node_modules/.bin of every parent directory, also above a submodule.
-  const untrusted = [repository, ...parents.map((directory) => join(directory, "node_modules"))];
+  const untrusted = [repositoryRoot(scannedDir), ...parents.map((directory) => join(directory, "node_modules"))];
   const entries = (env.PATH ?? "").split(delimiter).filter(
     (entry) =>
       // Empty and relative entries mean the current directory, which is the scanned code.

@@ -14,15 +14,28 @@ export function hasFile(root: string, file: string): boolean {
   return lstatSync(join(root, file), { throwIfNoEntry: false }) !== undefined;
 }
 
+/** `path` and all its parent directories. */
+export function withParents(path: string): string[] {
+  const parent = dirname(path);
+  return parent === path ? [path] : [path, ...withParents(parent)];
+}
+
+/** The closest directory with a `.git`, which git cannot commit, or `directory` itself when there is none. */
+export function repositoryRoot(directory: string): string {
+  const parents = withParents(realpathSync(directory));
+  return parents.find((parent) => existsSync(join(parent, ".git"))) ?? parents[0]!;
+}
+
 /**
- * Throws when a tool would leave `root` through a symlink: one of the named manifests, or any directory, because
+ * Throws when a tool would leave the repository of `root` through a symlink: one of the named manifests, or any directory, because
  * workspaces and path repositories can point to it. The engine reports the error as a check that did not run.
  */
 export function assertLinksInside(root: string, manifests: string[]): void {
+  const repository = repositoryRoot(root);
   for (const link of listFiles({ root, exclude: [".git", "node_modules", "vendor"], links: true })) {
     const directory = statSync(join(root, link), { throwIfNoEntry: false })?.isDirectory();
     if (directory || manifests.includes(basename(link))) {
-      resolveInside(root, link);
+      resolveInside(repository, join(realpathSync(root), link));
     }
   }
 }

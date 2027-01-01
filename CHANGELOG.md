@@ -26,7 +26,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - When npm or npx starts the CLI, lowercase `npm_config_*` variables are ignored because they can come from the project. `NPM_CONFIG_*` still works.
 - `githubActions.workflowDir` in the config file must stay inside the scanned directory, also through symlinks.
 - Composer ignores an `auth.json` in the scanned directory unless the workflow sets the opt-in above.
-- npm and Composer checks do not run, and are reported as incomplete, when a manifest, lockfile or directory in the project is a symlink that leads outside the scanned directory or nowhere.
+- npm and Composer checks do not run, and are reported as incomplete, when a manifest, lockfile or directory in the project is a symlink that leads outside the repository or nowhere.
 - A config file that is a symlink to a file outside the scanned directory is an error, unless the `config` input or `--config` names it.
 - Git commands do not use a bare repository committed inside the scanned code, and never use the `ext` transport. Diff mode then falls back to a full scan.
 - Report paths in the config file, and the baseline path that `baseline update` writes to, must stay inside the scanned directory and outside `.git`, also through symlinks. Set an action input or CLI option to write a report elsewhere.
@@ -40,7 +40,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `composer audit` reports repositories it could not reach, and `npm audit` reports a reply without audit totals, as incomplete instead of clean.
 - Secret scanner: full sentences such as `'password' => 'The provided password is incorrect.'` are no longer flagged.
 - OSV-Scanner: a dependency file that cannot be read is reported as incomplete, also when it is the only one.
-- Symbolic links that are not followed are reported as incomplete: dependency files for OSV-Scanner, and workflow or action files.
+- Symbolic links that are not followed are reported as incomplete: dependency files for OSV-Scanner, unless it read the target in the same scan, and workflow or action files.
 - `npm audit` with a `package-lock.json` or `npm-shrinkwrap.json` that is not a lockfile is reported as incomplete instead of clean.
 - `composer outdated` results are read when `composer.lock` exists. They were reported as incomplete.
 - The first PR comment no longer lists every finding twice.

@@ -1,5 +1,6 @@
 import { listFiles } from "../../core/filesystem.js";
-import { basename, isAbsolute, relative } from "node:path";
+import { realpathSync } from "node:fs";
+import { basename, isAbsolute, join, relative, resolve } from "node:path";
 import type { Finding } from "../../core/finding.js";
 import { parseJson } from "../../core/json.js";
 import type { Scanner, ScannerContext } from "../../core/scanner.js";
@@ -87,6 +88,17 @@ function isDependencyFile(file: string): boolean {
   return dependencyFileNames.has(basename(file)) || /requirements[^/]*\.txt$/.test(file) || file.endsWith(".csproj") || file.endsWith(".deps.json");
 }
 
+/** True when the scan read the link's target as the same kind of file. */
+function isTargetScanned(cwd: string, link: string, scanned: Set<string>): boolean {
+  const kind = (file: string): string => basename(file).replace(/^.*requirements.*\.txt$/, "requirements.txt");
+  try {
+    const target = realpathSync(join(cwd, link));
+    return kind(target) === kind(link) && scanned.has(resolve(cwd, relative(realpathSync(cwd), target)));
+  } catch {
+    return false;
+  }
+}
+
 export class OsvScanner implements Scanner {
   readonly name = "osv-scanner";
 
@@ -104,7 +116,7 @@ export class OsvScanner implements Scanner {
 
     const result = await context.toolRunner.run(
       context.config.tools.osvScanner,
-      ["scan", "source", "--format=json", "--recursive", context.cwd],
+      ["scan", "source", "--format=json", "--all-packages", "--recursive", context.cwd],
       { cwd: context.cwd }
     );
 
@@ -112,8 +124,14 @@ export class OsvScanner implements Scanner {
     const unreadable = result.stderr
       .split("\n")
       .filter((line) => /Error during extraction:|Attempted to scan lockfile but failed/.test(line));
-    // OSV-Scanner skips symlinks without a message.
-    const linked = listFiles({ root: context.cwd, exclude: [".git"], links: true }).filter(isDependencyFile);
+    const parsed = parseJson<OsvJson>(result.stdout);
+    // OSV-Scanner skips symlinks without a message. With --all-packages the results name every file it read.
+    const scanned = new Set(
+      (Array.isArray(parsed?.results) ? parsed.results : []).map((entry) => resolve(context.cwd, entry.source?.path ?? ""))
+    );
+    const linked = listFiles({ root: context.cwd, exclude: [".git"], links: true }).filter(
+      (link) => isDependencyFile(link) && !isTargetScanned(context.cwd, link, scanned)
+    );
     const incomplete: Finding[] = [];
     if (unreadable.length > 0) {
       incomplete.push(
@@ -146,7 +164,6 @@ export class OsvScanner implements Scanner {
       return incomplete;
     }
 
-    const parsed = parseJson<OsvJson>(result.stdout);
     if (!Array.isArray(parsed?.results) ||
       (result.exitCode !== 0 && unreadable.length === 0 && (result.exitCode !== 1 || parsed.results.length === 0))) {
       return [unparsableOutputFinding(this.name, "tooling.osv-scanner", "OSV-Scanner", result)];
