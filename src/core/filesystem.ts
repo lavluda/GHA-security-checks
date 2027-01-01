@@ -1,14 +1,30 @@
 import { existsSync, lstatSync, readdirSync, realpathSync, statSync } from "node:fs";
-import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 
 export interface WalkOptions {
   root: string;
   exclude: string[];
   maxFileBytes?: number;
+  /** Lists the symbolic links instead of the files. Links are never followed. */
+  links?: boolean;
 }
 
+/** Also true for a dangling symlink, so that a check reports it instead of finding nothing to do. */
 export function hasFile(root: string, file: string): boolean {
-  return existsSync(join(root, file));
+  return lstatSync(join(root, file), { throwIfNoEntry: false }) !== undefined;
+}
+
+/**
+ * Throws when a tool would leave `root` through a symlink: one of the named manifests, or any directory, because
+ * workspaces and path repositories can point to it. The engine reports the error as a check that did not run.
+ */
+export function assertLinksInside(root: string, manifests: string[]): void {
+  for (const link of listFiles({ root, exclude: [".git", "node_modules", "vendor"], links: true })) {
+    const directory = statSync(join(root, link), { throwIfNoEntry: false })?.isDirectory();
+    if (directory || manifests.includes(basename(link))) {
+      resolveInside(root, link);
+    }
+  }
 }
 
 export function isOutside(root: string, path: string): boolean {
@@ -42,19 +58,24 @@ export function listFiles(options: WalkOptions): string[] {
 
   function walk(directory: string): void {
     for (const entry of readdirSync(directory, { withFileTypes: true })) {
-      if (excluded.has(entry.name)) {
+      const absolute = join(directory, entry.name);
+      const repoRelative = relative(options.root, absolute);
+
+      if (options.links && entry.isSymbolicLink()) {
+        files.push(repoRelative);
         continue;
       }
 
-      const absolute = join(directory, entry.name);
-      const repoRelative = relative(options.root, absolute);
+      if (excluded.has(entry.name)) {
+        continue;
+      }
 
       if (entry.isDirectory()) {
         walk(absolute);
         continue;
       }
 
-      if (!entry.isFile()) {
+      if (!entry.isFile() || options.links) {
         continue;
       }
 
@@ -76,12 +97,12 @@ export function listFiles(options: WalkOptions): string[] {
 export function listWorkflowFiles(root: string, workflowDir: string): string[] {
   const dir = workflowDir.replace(/\\/g, "/").replace(/\/+$/, "");
   const absolute = join(root, dir);
-  if (!existsSync(absolute)) {
-    return [];
-  }
-  // loadConfig rejects outside paths from the config file. A committed symlink must not lead outside either.
+  // loadConfig rejects outside paths from the config file. A committed symlink must not lead outside or nowhere either.
   if (!isOutside(root, absolute)) {
     resolveInside(root, dir);
+  }
+  if (!existsSync(absolute)) {
+    return [];
   }
 
   return listFiles({

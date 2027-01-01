@@ -1,3 +1,4 @@
+import { listFiles } from "../../core/filesystem.js";
 import { basename, isAbsolute, relative } from "node:path";
 import type { Finding } from "../../core/finding.js";
 import { parseJson } from "../../core/json.js";
@@ -82,6 +83,10 @@ const dependencyFileNames = new Set([
   "yarn.lock"
 ]);
 
+function isDependencyFile(file: string): boolean {
+  return dependencyFileNames.has(basename(file)) || /requirements[^/]*\.txt$/.test(file) || file.endsWith(".csproj") || file.endsWith(".deps.json");
+}
+
 export class OsvScanner implements Scanner {
   readonly name = "osv-scanner";
 
@@ -92,9 +97,7 @@ export class OsvScanner implements Scanner {
 
     // A dependency file change triggers the same recursive scan as a full run.
     if (context.changedFiles !== undefined) {
-      if (![...context.changedFiles].some((file) =>
-        dependencyFileNames.has(basename(file)) || /requirements[^/]*\.txt$/.test(file) || file.endsWith(".csproj") || file.endsWith(".deps.json")
-      )) {
+      if (![...context.changedFiles].some(isDependencyFile)) {
         return [];
       }
     }
@@ -109,12 +112,29 @@ export class OsvScanner implements Scanner {
     const unreadable = result.stderr
       .split("\n")
       .filter((line) => /Error during extraction:|Attempted to scan lockfile but failed/.test(line));
-    const incomplete = skippedToolFinding(
-      this.name,
-      "tooling.osv-scanner.extraction-failed",
-      "OSV-Scanner could not read every dependency file",
-      unreadable.join("\n")
-    );
+    // OSV-Scanner skips symlinks without a message.
+    const linked = listFiles({ root: context.cwd, exclude: [".git"], links: true }).filter(isDependencyFile);
+    const incomplete: Finding[] = [];
+    if (unreadable.length > 0) {
+      incomplete.push(
+        skippedToolFinding(
+          this.name,
+          "tooling.osv-scanner.extraction-failed",
+          "OSV-Scanner could not read every dependency file",
+          unreadable.join("\n")
+        )
+      );
+    }
+    if (linked.length > 0) {
+      incomplete.push(
+        skippedToolFinding(
+          this.name,
+          "tooling.osv-scanner.linked-files",
+          "OSV-Scanner does not read dependency files that are symbolic links",
+          linked.join("\n")
+        )
+      );
+    }
 
     const unavailable = unreadable.length > 0 ? undefined : toolUnavailableFinding(this.name, "tooling.osv-scanner", "OSV-Scanner", result);
     if (unavailable) {
@@ -123,7 +143,7 @@ export class OsvScanner implements Scanner {
 
     // osv-scanner exits with 128 when it finds no scannable sources.
     if (result.exitCode === 128) {
-      return unreadable.length > 0 ? [incomplete] : [];
+      return incomplete;
     }
 
     const parsed = parseJson<OsvJson>(result.stdout);
@@ -172,7 +192,7 @@ export class OsvScanner implements Scanner {
       }
     }
 
-    return [...(unreadable.length > 0 ? [incomplete] : []), ...findings.values()];
+    return [...incomplete, ...findings.values()];
   }
 }
 

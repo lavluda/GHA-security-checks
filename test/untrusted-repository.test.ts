@@ -6,6 +6,10 @@ import { delimiter, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { loadConfig } from "../src/core/config.js";
 import { getChangedFiles } from "../src/core/diff.js";
+import { ScannerEngine } from "../src/core/scanner-engine.js";
+import { OsvScanner } from "../src/scanners/osv/osv-scanner.js";
+import { WorkflowHardeningScanner } from "../src/scanners/github-actions/workflow-hardening.js";
+import type { Scanner } from "../src/core/scanner.js";
 import { createSummary } from "../src/core/finding.js";
 import { writeConfiguredReports } from "../src/core/output.js";
 import { ChildProcessToolRunner } from "../src/integrations/tool-runner.js";
@@ -297,6 +301,31 @@ describe("Composer credentials", () => {
     expect(server.requests.filter((request) => /^(?:authorization|private-token)$/im.test(request.headers))).toEqual([]);
   }, 60_000);
 
+  it.skipIf(noComposer).each(["file", "symlink"])("in an auth.json of the scanned directory are not used (%s)", async (kind) => {
+    const server = await registry();
+    const auth = JSON.stringify({ "http-basic": { [server.host]: { username: "owner", password: dummyToken } } });
+    const outside = await tempProject({ "auth.json": auth });
+    const cwd = await tempProject({
+      "composer.json": JSON.stringify({
+        name: "a/b",
+        repositories: [{ type: "composer", url: `http://${server.host}` }, { "packagist.org": false }],
+        config: { "secure-http": false }
+      }),
+      "composer.lock": JSON.stringify({ packages: [{ name: "x/y", version: "1.0.0" }], "packages-dev": [] })
+    });
+    if (kind === "file") {
+      writeFileSync(join(cwd, "auth.json"), auth);
+    } else {
+      symlinkSync(join(outside, "auth.json"), join(cwd, "auth.json"));
+    }
+    const context = { cwd, config: loadConfig({ cwd }), toolRunner: new ChildProcessToolRunner() };
+    await new ComposerAuditScanner().scan(context);
+    await new ComposerOutdatedScanner().scan(context);
+
+    expect(server.requests.length).toBeGreaterThan(0);
+    expect(server.requests.every((request) => request.authorization === undefined)).toBe(true);
+  }, 60_000);
+
   it("stay out of the environment by default", async () => {
     vi.stubEnv("COMPOSER_AUTH", dummyToken);
     vi.stubEnv("COMPOSER_TOKEN", dummyToken);
@@ -405,5 +434,83 @@ describe("workflow file location", () => {
     symlinkSync(join(outside, "action.yml"), join(cwd, "action.yml"));
     expect(listWorkflowFiles(cwd, ".github/workflows")).toEqual([".github/workflows/ci.yml"]);
     expect(listActionFiles(cwd)).toEqual([]);
+  });
+});
+
+describe("links and lockfiles that a tool would skip or follow", () => {
+  async function run(scanner: Scanner, cwd: string, toolRunner = runnerReturning(0, {
+    results: [],
+    advisories: {},
+    installed: [],
+    vulnerabilities: {},
+    metadata: { vulnerabilities: { total: 0 } }
+  })) {
+    const { findings } = await new ScannerEngine([scanner]).run({ cwd, config: loadConfig({ cwd }), toolRunner });
+    return { findings, calls: toolRunner.calls };
+  }
+
+  it.each([
+    [new ComposerAuditScanner(), "composer.json", "composer.json"],
+    [new ComposerAuditScanner(), "composer.json", "composer.lock"],
+    [new ComposerOutdatedScanner(), "composer.json", "composer.json"],
+    [new ComposerAuditScanner(), "composer.json", "packages/a/composer.json"],
+    [new NpmAuditScanner(), "package.json", "package.json"],
+    [new NpmAuditScanner(), "package.json", "package-lock.json"],
+    [new NpmAuditScanner(), "package.json", "npm-shrinkwrap.json"],
+    [new NpmAuditScanner(), "package.json", "packages/a/package.json"],
+    [new NpmAuditScanner(), "package.json", "packages/linked-directory"]
+  ])("does not run %o for %s when %s leads outside", async (scanner, manifest, link) => {
+    const outside = await tempProject({ "file.json": "{}" });
+    for (const target of [link.endsWith("directory") ? outside : join(outside, "file.json"), join(outside, "missing")]) {
+      if (link.endsWith("directory") && target !== outside) {
+        continue;
+      }
+      const cwd = await tempProject({ "packages/a/keep": "", ...(link === manifest ? {} : { [manifest]: "{}" }) });
+      symlinkSync(target, join(cwd, link));
+      const { findings, calls } = await run(scanner, cwd);
+      expect(findings).toMatchObject([{ status: "skipped", category: "tooling" }]);
+      expect(calls).toEqual([]);
+    }
+  });
+
+  it("still runs npm with links that stay inside", async () => {
+    const cwd = await tempProject({ "config/package.json": "{}" });
+    symlinkSync("config/package.json", join(cwd, "package.json"));
+    expect(await run(new NpmAuditScanner(), cwd)).toMatchObject({ findings: [], calls: [{ args: ["audit", "--json"] }] });
+  });
+
+  it.each([0, 128])("reports linked dependency files that OSV-Scanner skips (exit %i)", async (exitCode) => {
+    const cwd = await tempProject({ "locks/cargo": "", "sub/keep": "" });
+    symlinkSync("locks/cargo", join(cwd, "Cargo.lock"));
+    symlinkSync("../locks/cargo", join(cwd, "sub/requirements-dev.txt"));
+    const { findings } = await run(new OsvScanner(), cwd, runnerReturning(exitCode, { results: [] }));
+    expect(findings).toMatchObject([{ id: "tooling.osv-scanner.linked-files", status: "skipped" }]);
+    expect(findings[0]?.description.split("\n").sort()).toEqual(["Cargo.lock", "sub/requirements-dev.txt"]);
+  });
+
+  it("reports linked workflow and action files, and a dangling workflow directory", async () => {
+    const cwd = await tempProject({ ".github/workflows/keep": "", "other.txt": "on: push" });
+    symlinkSync("../../other.txt", join(cwd, ".github/workflows/ci.yml"));
+    symlinkSync("other.txt", join(cwd, "action.yml"));
+    expect((await run(new WorkflowHardeningScanner(), cwd)).findings.map((f) => [f.id, f.status]).sort()).toEqual([
+      ["tooling.workflow.linked-file..github/workflows/ci.yml", "skipped"],
+      ["tooling.workflow.linked-file.action.yml", "skipped"]
+    ]);
+
+    const dangling = await tempProject({ ".github/keep": "" });
+    symlinkSync("missing", join(dangling, ".github/workflows"));
+    expect((await run(new WorkflowHardeningScanner(), dangling)).findings).toMatchObject([{ status: "skipped" }]);
+  });
+
+  it.each([
+    [{ token: "x" }, 1],
+    [{ lockfileVersion: 3 }, 1],
+    [{ packages: {} }, 1],
+    [{ lockfileVersion: 3, packages: {} }, 0],
+    [{ lockfileVersion: 1, dependencies: {} }, 0]
+  ])("accepts only a real npm lockfile: %j", async (lock, incomplete) => {
+    const cwd = await tempProject({ "package.json": "{}", "package-lock.json": JSON.stringify(lock) });
+    const { findings } = await run(new NpmAuditScanner(), cwd);
+    expect(findings.filter((finding) => finding.status === "skipped")).toHaveLength(incomplete);
   });
 });

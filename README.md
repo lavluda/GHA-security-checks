@@ -145,7 +145,7 @@ In releases after v0.7.0, the npm checks ignore the `.npmrc` in the scanned repo
 
 That file can refer to `${NODE_AUTH_TOKEN}` or `${NPM_TOKEN}`. Other variables are not passed to npm. If `cwd` is one package of an npm workspace, scan the workspace root instead: the lockfile there is not read from a subdirectory.
 
-Composer runs without credentials, because the scanned `composer.json` chooses repositories, proxies and TLS settings. A private Composer repository is then reported as a check that did not run. To pass `COMPOSER_*` variables, including `COMPOSER_AUTH`, your user-level Composer config, and the tokens Composer reads from git config, set this on the scan step:
+Composer runs without credentials, because the scanned `composer.json` chooses repositories, proxies and TLS settings. An `auth.json` in the scanned directory is ignored too. A private Composer repository is then reported as a check that did not run. To pass `COMPOSER_*` variables, including `COMPOSER_AUTH`, your user-level Composer config, and the tokens Composer reads from git config, set this on the scan step:
 
 ```yaml
 env:
@@ -158,7 +158,7 @@ Set it only when you trust everyone who can change the scanned code. Do not set 
 
 ### What a scanned repository can still change
 
-The scanned repository can hide its own findings, for example with the config file, a baseline, `osv-scanner.toml`, `.gitignore`, or Composer's audit and repository settings. Review changes to these files.
+The scanned repository can hide its own findings, for example with the config file, a baseline, `osv-scanner.toml`, `.gitignore`, or Composer's audit and repository settings. It can also commit a lockfile that does not match its manifest: the checks audit what the lockfile says. Review changes to these files.
 
 The secret scanner skips text that reads like a sentence, so it can miss a password written as one.
 

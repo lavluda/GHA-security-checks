@@ -57,6 +57,7 @@ export function unparsableOutputFinding(
     scanner,
     `${idPrefix}.parse-failed`,
     `${label} output could not be parsed`,
-    result.stderr.trim() || `${label} did not return valid JSON output.`
+    // Composer quotes the file it could not parse, which can be one outside the scanned directory.
+    result.stderr.replace(/Parse error on line[\s\S]*/, "").trim() || `${label} did not return valid JSON output.`
   );
 }

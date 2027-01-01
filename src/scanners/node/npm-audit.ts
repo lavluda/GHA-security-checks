@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { hasFile } from "../../core/filesystem.js";
 import { severityRank, type Finding } from "../../core/finding.js";
 import { parseJson } from "../../core/json.js";
@@ -83,6 +85,19 @@ export class NpmAuditScanner implements Scanner {
       return [unparsableOutputFinding(this.name, "tooling.npm.audit", "npm audit", result)];
     }
 
+    // npm accepts any JSON object as a lockfile and then finds nothing to audit.
+    const lockfile = ["npm-shrinkwrap.json", "package-lock.json"].find((file) => hasFile(context.cwd, file));
+    if (lockfile && !isLockfile(readFileSync(join(context.cwd, lockfile), "utf8"))) {
+      return [
+        skippedToolFinding(
+          this.name,
+          "tooling.npm.audit.invalid-lockfile",
+          "npm audit could not use the lockfile",
+          `${lockfile} has no lockfileVersion, or no packages or dependencies.`
+        )
+      ];
+    }
+
     return Object.entries(parsed.vulnerabilities).map(([packageName, vulnerability]) => {
       const advisories = advisoriesOf(vulnerability);
       const advisory = advisories[0];
@@ -116,6 +131,18 @@ export class NpmAuditScanner implements Scanner {
       };
     });
   }
+}
+
+function isLockfile(text: string): boolean {
+  const lock = parseJson<{ lockfileVersion?: unknown; packages?: unknown; dependencies?: unknown }>(
+    text.replace(/^\uFEFF/, "")
+  );
+  return (
+    typeof lock?.lockfileVersion === "number" &&
+    [lock.packages, lock.dependencies].some(
+      (entries) => typeof entries === "object" && entries !== null && !Array.isArray(entries)
+    )
+  );
 }
 
 function advisoriesOf(vulnerability: NpmAuditVulnerability): NpmAdvisory[] {

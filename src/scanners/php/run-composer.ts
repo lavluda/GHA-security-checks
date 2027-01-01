@@ -1,7 +1,8 @@
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { env } from "node:process";
+import { assertLinksInside, hasFile } from "../../core/filesystem.js";
 import type { ScannerContext } from "../../core/scanner.js";
 import type { ToolResult } from "../../integrations/tool-runner.js";
 
@@ -11,6 +12,7 @@ import type { ToolResult } from "../../integrations/tool-runner.js";
  */
 export async function runComposer(context: ScannerContext, args: string[]): Promise<ToolResult> {
   const { composer } = context.config.tools;
+  assertLinksInside(context.cwd, ["composer.json", "composer.lock", "vendor"]);
   if (env.GHA_SECURITY_CHECKS_COMPOSER_CREDENTIALS === "true") {
     return context.toolRunner.run(composer, args, { cwd: context.cwd, passEnv: /^COMPOSER_/i });
   }
@@ -20,6 +22,12 @@ export async function runComposer(context: ScannerContext, args: string[]): Prom
   // config file for that command only. Composer needs this one setting to keep using its own bare clones.
   const gitConfig = join(home, "git-config");
   try {
+    // Composer reads auth.json next to composer.json. A copy leaves it behind, and paths still start at the project.
+    for (const file of ["composer.json", "composer.lock"]) {
+      if (hasFile(context.cwd, file)) {
+        copyFileSync(join(context.cwd, file), join(home, file));
+      }
+    }
     writeFileSync(gitConfig, "[safe]\n\tbareRepository = explicit\n");
     return await context.toolRunner.run(composer, args, {
       cwd: context.cwd,
@@ -28,7 +36,8 @@ export async function runComposer(context: ScannerContext, args: string[]): Prom
         // Composer reads tokens from auth.json in its home, and through git from the user's git config.
         HOME: home,
         XDG_CONFIG_HOME: home,
-        COMPOSER_HOME: home,
+        COMPOSER_HOME: join(home, "home"),
+        COMPOSER: join(home, "composer.json"),
         GIT_CONFIG: gitConfig,
         // The scanned composer.json can otherwise choose where Composer writes its cache.
         COMPOSER_CACHE_DIR: join(home, "cache"),

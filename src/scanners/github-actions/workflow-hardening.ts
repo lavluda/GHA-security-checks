@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import YAML from "yaml";
-import { listActionFiles, listWorkflowFiles } from "../../core/filesystem.js";
+import { isOutside, listActionFiles, listFiles, listWorkflowFiles } from "../../core/filesystem.js";
 import type { Finding } from "../../core/finding.js";
 import type { Scanner, ScannerContext } from "../../core/scanner.js";
 import { skippedToolFinding } from "../../core/tooling.js";
@@ -69,6 +69,26 @@ export class WorkflowHardeningScanner implements Scanner {
       );
     }
     const allFiles = [...new Set([...workflowFiles, ...actionFiles])];
+
+    const workflowDir = resolve(context.cwd, context.config.githubActions.workflowDir);
+    for (const link of listFiles({ root: context.cwd, exclude: [".git", "node_modules", "vendor"], links: true })) {
+      const file = link.replace(/\\/g, "/");
+      const inWorkflowDir = !isOutside(workflowDir, resolve(context.cwd, link));
+      if (
+        !(inWorkflowDir ? /\.ya?ml$/ : /(?:^|\/)action\.ya?ml$/).test(file) ||
+        (context.changedFiles !== undefined && !context.changedFiles.has(file))
+      ) {
+        continue;
+      }
+      findings.push(
+        skippedToolFinding(
+          this.name,
+          `tooling.workflow.linked-file.${file}`,
+          `Workflow or action file is a symbolic link: ${file}`,
+          "The file was not checked because symbolic links are not followed."
+        )
+      );
+    }
 
     // In diff mode, only check workflow and action files that were changed
     const files =

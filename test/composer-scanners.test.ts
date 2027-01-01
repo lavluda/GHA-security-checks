@@ -147,6 +147,17 @@ describe("Composer scanners — untrusted repositories and unknown failures", ()
     expect(findings).toMatchObject([{ status: "skipped", category: "tooling" }]);
   });
 
+  it("does not quote a file that Composer could not parse", async () => {
+    const cwd = await tempProject({ "composer.json": "{}" });
+    const stderr = '"/other/composer.json" does not contain valid JSON\nParse error on line 1:\nquoted-content...\n^';
+    const [finding] = await new ComposerAuditScanner().scan({
+      cwd,
+      config: loadConfig({ cwd }),
+      toolRunner: runnerReturning(1, "", stderr)
+    });
+    expect(finding?.description).toBe('"/other/composer.json" does not contain valid JSON');
+  });
+
   it.each([0, 1])("reports unreachable repositories as incomplete (exit code %i)", async (exitCode) => {
     const cwd = await tempProject({ "composer.json": "{}" });
     const findings = await new ComposerAuditScanner().scan({
