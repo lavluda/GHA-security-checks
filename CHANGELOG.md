@@ -24,6 +24,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Composer runs without the workflow's credentials and global Composer config, because the scanned `composer.json` decides where requests go. Private Composer repositories are reported as incomplete unless the workflow sets `GHA_SECURITY_CHECKS_COMPOSER_CREDENTIALS: true`. See "Private registries" in the README.
 - Tools are never taken from the scanned repository: `PATH` entries inside it, relative entries and `node_modules/.bin` of parent directories are ignored. A workflow that installs `composer`, `npm` or `osv-scanner` inside the checkout must install it elsewhere.
 - When npm or npx starts the CLI, lowercase `npm_config_*` variables are ignored because they can come from the project. `NPM_CONFIG_*` still works.
+- `githubActions.workflowDir` in the config file must stay inside the scanned directory, also through symlinks.
 - A config file that is a symlink to a file outside the scanned directory is an error, unless the `config` input or `--config` names it.
 - Git commands do not use a bare repository committed inside the scanned code, and never use the `ext` transport. Diff mode then falls back to a full scan.
 - Report paths in the config file, and the baseline path that `baseline update` writes to, must stay inside the scanned directory and outside `.git`, also through symlinks. Set an action input or CLI option to write a report elsewhere.

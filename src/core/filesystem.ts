@@ -79,6 +79,10 @@ export function listWorkflowFiles(root: string, workflowDir: string): string[] {
   if (!existsSync(absolute)) {
     return [];
   }
+  // loadConfig rejects outside paths from the config file. A committed symlink must not lead outside either.
+  if (!isOutside(root, absolute)) {
+    resolveInside(root, dir);
+  }
 
   return listFiles({
     root: absolute,

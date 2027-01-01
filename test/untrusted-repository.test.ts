@@ -13,6 +13,7 @@ import { NpmAuditScanner } from "../src/scanners/node/npm-audit.js";
 import { NpmOutdatedScanner } from "../src/scanners/node/npm-outdated.js";
 import { ComposerAuditScanner } from "../src/scanners/php/composer-audit.js";
 import { ComposerOutdatedScanner } from "../src/scanners/php/composer-outdated.js";
+import { listActionFiles, listWorkflowFiles } from "../src/core/filesystem.js";
 import { addSuppression } from "../src/core/config-editor.js";
 import { runnerReturning, tempProject } from "./helpers.js";
 
@@ -340,5 +341,32 @@ describe("config file location", () => {
     expect(() => loadConfig({ cwd })).toThrow("inside the scanned directory");
     expect(() => addSuppression(cwd, { id: "x" })).toThrow("inside the scanned directory");
     expect(loadConfig({ cwd, configPath: join(outside, "other.yml") }).mode).toBe("strict");
+  });
+});
+
+describe("workflow file location", () => {
+  it("rejects a configured directory outside the scanned directory", async () => {
+    const outside = await tempProject({ "other.yml": "on: push\n" });
+    for (const workflowDir of ["../outside", outside, "link"]) {
+      const cwd = await tempProject({ "gha-security-checks.yml": JSON.stringify({ githubActions: { workflowDir } }) });
+      symlinkSync(outside, join(cwd, "link"));
+      expect(() => loadConfig({ cwd })).toThrow("inside the scanned directory");
+      const overrides = { githubActions: { workflowDir: "ci" } };
+      expect(loadConfig({ cwd, overrides }).githubActions.workflowDir).toBe("ci");
+    }
+  });
+
+  it("does not follow committed symlinks", async () => {
+    const outside = await tempProject({ "other.yml": "on: push\n", "action.yml": "name: other\n" });
+    const linkedDirectory = await tempProject({ ".github/keep": "" });
+    symlinkSync(outside, join(linkedDirectory, ".github/workflows"));
+    expect(() => listWorkflowFiles(linkedDirectory, ".github/workflows")).toThrow("inside the scanned directory");
+
+    const cwd = await tempProject({ ".github/workflows/ci.yml": "on: push\n" });
+    symlinkSync(join(outside, "other.yml"), join(cwd, ".github/workflows/linked.yml"));
+    symlinkSync(outside, join(cwd, ".github/workflows/linked"));
+    symlinkSync(join(outside, "action.yml"), join(cwd, "action.yml"));
+    expect(listWorkflowFiles(cwd, ".github/workflows")).toEqual([".github/workflows/ci.yml"]);
+    expect(listActionFiles(cwd)).toEqual([]);
   });
 });

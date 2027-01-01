@@ -173,7 +173,7 @@ Copy `gha-security-checks.example.yml` to one of:
 - `.gha-security-checks.yml`
 - `.gha-security-checks.yaml`
 
-Report paths in this file must stay inside the scanned directory and outside `.git`. To write a report elsewhere, use the action inputs or CLI options.
+Report paths and `githubActions.workflowDir` in this file must stay inside the scanned directory and outside `.git`. To write a report elsewhere, use the action inputs or CLI options.
 
 Example:
 

@@ -215,12 +215,16 @@ export function loadConfig(options: LoadConfigOptions): SecurityCheckConfig {
       "gha-security-checks: the `tools` key in the config file is ignored; tool commands can only be set programmatically."
     );
   }
-  // The scanned repository owns this file. Only an input, CLI option or override may write elsewhere.
+  // The scanned repository owns this file. Only an input, CLI option or override may use a path elsewhere.
   for (const [name, path] of Object.entries(objectValue(fileConfig.outputs))) {
     const override = options.overrides?.outputs?.[name as keyof SecurityCheckConfig["outputs"]];
     if (typeof path === "string" && override === undefined) {
       resolveInside(options.cwd, path);
     }
+  }
+  const { workflowDir } = objectValue(fileConfig.githubActions);
+  if (typeof workflowDir === "string" && options.overrides?.githubActions?.workflowDir === undefined) {
+    resolveInside(options.cwd, workflowDir);
   }
   return configSchema.parse({
     ...fileConfig,
