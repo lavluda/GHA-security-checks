@@ -62,7 +62,7 @@ outputs:
     description: "SARIF report path."
 runs:
   using: "docker"
-  image: "docker://ghcr.io/lavluda/gha-security-checks:__VERSION__"
+  image: "docker://ghcr.io/lavluda/gha-security-checks:0.8.0@sha256:da0d81944b5c2c05d5f0852a65bc234038d9643c7451cd843fcb1ef91763b986"
   args:
     - "--mode"
     - "${{ inputs.mode }}"
