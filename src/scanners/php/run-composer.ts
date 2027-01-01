@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { env } from "node:process";
@@ -16,7 +16,11 @@ export async function runComposer(context: ScannerContext, args: string[]): Prom
   }
 
   const home = mkdtempSync(join(tmpdir(), "gha-security-checks-composer-"));
+  // Composer asks `git config` for tokens, which also reads the checkout's own .git/config. GIT_CONFIG replaces every
+  // config file for that command only. Composer needs this one setting to keep using its own bare clones.
+  const gitConfig = join(home, "git-config");
   try {
+    writeFileSync(gitConfig, "[safe]\n\tbareRepository = explicit\n");
     return await context.toolRunner.run(composer, args, {
       cwd: context.cwd,
       passEnv: /^COMPOSER_(?:ALLOW_SUPERUSER|MEMORY_LIMIT|ROOT_VERSION|PROCESS_TIMEOUT|IPRESOLVE)$/i,
@@ -25,6 +29,7 @@ export async function runComposer(context: ScannerContext, args: string[]): Prom
         HOME: home,
         XDG_CONFIG_HOME: home,
         COMPOSER_HOME: home,
+        GIT_CONFIG: gitConfig,
         // The scanned composer.json can otherwise choose where Composer writes its cache.
         COMPOSER_CACHE_DIR: join(home, "cache"),
         COMPOSER_CACHE_REPO_DIR: join(home, "cache", "repo"),

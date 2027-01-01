@@ -35,11 +35,16 @@ afterEach(() => {
   closers.splice(0).forEach((close) => close());
 });
 
-async function registry(replies: Record<string, unknown> = {}) {
-  const requests: Array<{ url: string; authorization?: string }> = [];
+async function registry(replies: Record<string, unknown> = {}, statusCode = 200) {
+  const requests: Array<{ url: string; authorization?: string; headers: string }> = [];
   const server = createServer((request, response) => {
-    requests.push({ url: request.url ?? "", authorization: request.headers.authorization });
+    requests.push({
+      url: request.url ?? "",
+      authorization: request.headers.authorization,
+      headers: request.rawHeaders.join("\n")
+    });
     request.resume();
+    response.statusCode = statusCode;
     response.setHeader("content-type", "application/json");
     response.end(JSON.stringify(replies[decodeURIComponent(request.url ?? "")] ?? {}));
   });
@@ -258,6 +263,38 @@ describe("Composer credentials", () => {
   it.skipIf(noComposer)("are available when the workflow opts in", async () => {
     vi.stubEnv("GHA_SECURITY_CHECKS_COMPOSER_CREDENTIALS", "true");
     expect((await scan()).requests.some((r) => r.authorization === `Basic ${basic}`)).toBe(true);
+  }, 60_000);
+
+  it.skipIf(noComposer).each([
+    ["github-domains", ["github.accesstoken"]],
+    ["gitlab-domains", ["gitlab.accesstoken"]],
+    ["gitlab-domains", ["gitlab.deploytoken.user", "gitlab.deploytoken.token"]]
+  ])("in the checkout's git config are not sent to a host in %s (%j)", async (domains, keys) => {
+    const server = await registry({}, 401);
+    const repository = await tempProject({
+      "sub/composer.json": JSON.stringify({
+        name: "a/b",
+        repositories: [{ type: "composer", url: `http://${server.host}` }, { "packagist.org": false }],
+        config: { "secure-http": false, [domains]: [server.host] }
+      }),
+      "sub/composer.lock": JSON.stringify({ packages: [{ name: "x/y", version: "1.0.0" }], "packages-dev": [] })
+    });
+    execFileSync("git", ["init", "--quiet", repository]);
+    for (const key of keys) {
+      execFileSync("git", ["config", key, dummyToken], { cwd: repository });
+    }
+    const cwd = join(repository, "sub");
+    const runner = new ChildProcessToolRunner();
+    const findings = await new ComposerAuditScanner().scan({
+      cwd,
+      config: loadConfig({ cwd }),
+      // Composer retries a rejected GitHub token without end.
+      toolRunner: { run: (command, args, options) => runner.run(command, args, { ...options, timeoutMs: 10_000 }) }
+    });
+
+    expect(findings).toMatchObject([{ status: "skipped" }]);
+    expect(server.requests.length).toBeGreaterThan(0);
+    expect(server.requests.filter((request) => /^(?:authorization|private-token)$/im.test(request.headers))).toEqual([]);
   }, 60_000);
 
   it("stay out of the environment by default", async () => {

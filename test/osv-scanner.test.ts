@@ -159,4 +159,25 @@ describe("OsvScanner", () => {
     });
     expect(ran.calls).toHaveLength(1);
   });
+
+  describe("unreadable lockfiles", () => {
+    const error = "Error during extraction: (extracting as rust/cargolock) w/Cargo.lock: could not extract: toml: line 1";
+
+    it("are incomplete when no other lockfile was read (exit 128)", async () => {
+      const cwd = await tempProject();
+      const toolRunner = runnerReturning(128, "", `${error}\nNo package sources found, --help for usage information.`);
+      expect(await new OsvScanner().scan({ cwd, config: loadConfig({ cwd }), toolRunner })).toMatchObject([
+        { id: "tooling.osv-scanner.extraction-failed", status: "skipped", description: error }
+      ]);
+    });
+
+    it.each([0, 1, 127])("are incomplete next to the findings of other lockfiles (exit %i)", async (exitCode) => {
+      const cwd = await tempProject();
+      const toolRunner = runnerReturning(exitCode, osvOutput(cwd), error);
+      expect(await new OsvScanner().scan({ cwd, config: loadConfig({ cwd }), toolRunner })).toMatchObject([
+        { id: "tooling.osv-scanner.extraction-failed", status: "skipped" },
+        { id: "osv.lodash.GHSA-35jh-r3h4-6jhm", status: "open" }
+      ]);
+    });
+  });
 });

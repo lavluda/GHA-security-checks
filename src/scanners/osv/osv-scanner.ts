@@ -2,7 +2,7 @@ import { basename, isAbsolute, relative } from "node:path";
 import type { Finding } from "../../core/finding.js";
 import { parseJson } from "../../core/json.js";
 import type { Scanner, ScannerContext } from "../../core/scanner.js";
-import { toolUnavailableFinding, unparsableOutputFinding } from "../../core/tooling.js";
+import { skippedToolFinding, toolUnavailableFinding, unparsableOutputFinding } from "../../core/tooling.js";
 
 interface OsvPackage {
   name?: string;
@@ -105,19 +105,30 @@ export class OsvScanner implements Scanner {
       { cwd: context.cwd }
     );
 
-    const unavailable = toolUnavailableFinding(this.name, "tooling.osv-scanner", "OSV-Scanner", result);
+    // OSV-Scanner exits with 128 or 127 when it cannot read a lockfile, the same codes as for "no lockfiles" and "missing".
+    const unreadable = result.stderr
+      .split("\n")
+      .filter((line) => /Error during extraction:|Attempted to scan lockfile but failed/.test(line));
+    const incomplete = skippedToolFinding(
+      this.name,
+      "tooling.osv-scanner.extraction-failed",
+      "OSV-Scanner could not read every dependency file",
+      unreadable.join("\n")
+    );
+
+    const unavailable = unreadable.length > 0 ? undefined : toolUnavailableFinding(this.name, "tooling.osv-scanner", "OSV-Scanner", result);
     if (unavailable) {
       return [unavailable];
     }
 
     // osv-scanner exits with 128 when it finds no scannable sources.
     if (result.exitCode === 128) {
-      return [];
+      return unreadable.length > 0 ? [incomplete] : [];
     }
 
     const parsed = parseJson<OsvJson>(result.stdout);
     if (!Array.isArray(parsed?.results) ||
-      (result.exitCode !== 0 && (result.exitCode !== 1 || parsed.results.length === 0))) {
+      (result.exitCode !== 0 && unreadable.length === 0 && (result.exitCode !== 1 || parsed.results.length === 0))) {
       return [unparsableOutputFinding(this.name, "tooling.osv-scanner", "OSV-Scanner", result)];
     }
 
@@ -161,7 +172,7 @@ export class OsvScanner implements Scanner {
       }
     }
 
-    return [...findings.values()];
+    return [...(unreadable.length > 0 ? [incomplete] : []), ...findings.values()];
   }
 }
 
