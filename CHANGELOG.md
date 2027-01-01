@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.8.0] - 2027-01-01
+
 ### Added
 - `fail-on-incomplete` action input. The entry point already read it, but no action manifest declared it.
 - The workflow scanner checks the steps of composite actions (`action.yml` / `action.yaml`) anywhere in the repository.
@@ -160,7 +162,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - CLI (`npx gha-security-checks`)
 - Docker-backed GitHub Action published to GitHub Marketplace
 
-[Unreleased]: https://github.com/lavluda/GHA-security-checks/compare/v0.7.0...HEAD
+[Unreleased]: https://github.com/lavluda/GHA-security-checks/compare/v0.8.0...HEAD
+[0.8.0]: https://github.com/lavluda/GHA-security-checks/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/lavluda/GHA-security-checks/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/lavluda/GHA-security-checks/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/lavluda/GHA-security-checks/compare/v0.4.0...v0.5.0
