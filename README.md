@@ -1,6 +1,19 @@
+<div align="center">
+
 # GHA Security Checks
 
-Reusable security audit checks for GitHub Actions and CI workflows.
+**Reusable security audit checks for GitHub Actions and CI workflows.**
+
+[![CI](https://github.com/lavluda/GHA-security-checks/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/lavluda/GHA-security-checks/actions/workflows/ci.yml)
+[![Self Security Audit](https://github.com/lavluda/GHA-security-checks/actions/workflows/self-audit.yml/badge.svg?branch=main)](https://github.com/lavluda/GHA-security-checks/actions/workflows/self-audit.yml)
+[![Release](https://img.shields.io/github/v/release/lavluda/GHA-security-checks?sort=semver)](https://github.com/lavluda/GHA-security-checks/releases/latest)
+[![npm](https://img.shields.io/npm/v/gha-security-checks)](https://www.npmjs.com/package/gha-security-checks)
+[![GitHub Marketplace](https://img.shields.io/badge/marketplace-GHA%20Security%20Checks-2088FF?logo=githubactions&logoColor=white)](https://github.com/marketplace/actions/gha-security-checks)
+[![License](https://img.shields.io/github/license/lavluda/GHA-security-checks)](https://github.com/lavluda/GHA-security-checks/blob/main/LICENSE)
+
+[Checks](#checks) · [GitHub Action](#github-action) · [CLI](#cli) · [Policy Modes](#policy-modes) · [Config](#config) · [Contributing](#contributing) · [License](#license)
+
+</div>
 
 The project is built as a TypeScript library, CLI, and Docker-backed GitHub Action. The default mode is `audit`, which reports findings without failing CI.
 
@@ -159,3 +172,12 @@ outputs:
   prComment: true
   annotations: true
 ```
+
+## Contributing
+
+Bug reports and pull requests are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md) to get started,
+the [roadmap](ROADMAP.md) for what is planned, and the [changelog](CHANGELOG.md) for what changed.
+
+## License
+
+[MIT](LICENSE)
