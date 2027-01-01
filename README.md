@@ -27,7 +27,7 @@ The project is built as a TypeScript library, CLI, and Docker-backed GitHub Acti
 - Node.js outdated packages via `npm outdated`
 - OSV-Scanner vulnerability results when `osv-scanner` is available
 - Secret and sensitive-file checks
-- GitHub Actions workflow hardening checks
+- GitHub Actions workflow and composite action hardening checks
 - JSON, Markdown, and SARIF reports
 - Pull request comment, job summary, and annotations
 
@@ -126,6 +126,12 @@ With `osv-scanner` installed on your PATH, run a local scan and write a Markdown
 npx --yes gha-security-checks@0.7.0 scan --mode audit --markdown-file security-summary.md
 ```
 
+Run `npx` or `npm run` like this only in a repository you trust. npm applies the repository's `.npmrc` before this tool starts, and that file can run code. For other repositories, start from a directory outside the checkout and pass `--cwd`:
+
+```bash
+cd "$(mktemp -d)" && npx --yes gha-security-checks@0.7.0 scan --cwd /path/to/repository
+```
+
 Use `--mode diff` to scan changes relative to `origin/main`. In a pull request workflow, configure checkout with `fetch-depth: 0` so the action can compare against the base branch.
 
 ## Policy Modes
@@ -136,6 +142,40 @@ Use `--mode diff` to scan changes relative to `origin/main`. In a pull request w
 - `fail-on-critical`: fail only on critical findings
 - `strict`: fail on medium or higher findings, secrets, and workflow risks
 - `custom`: use `failOn` settings from config
+
+In releases after v0.7.0, an action input that you leave unset takes its value from the config file, then the built-in default (`mode: audit`). In v0.7.0 and earlier, set `mode` in the workflow: the action ignores the config file's `mode` and `outputs`.
+
+### Incomplete scans
+
+A check that cannot run (missing tool, timeout, unreadable output) is listed under "Checks that did not run" and does not fail the job by default. To fail the job instead, set `failOnIncomplete: true` in the config file, or the `fail-on-incomplete: true` action input in releases after v0.7.0. This applies in every mode, including `audit`.
+
+`npm audit` cannot read the lockfiles of pnpm and Yarn, so set `node.npmAudit: false` in the config file of these projects when incomplete scans fail the job. OSV-Scanner still checks their lockfiles. Composer projects that require only PHP have no packages to check and are reported as incomplete.
+
+### Private registries
+
+In releases after v0.7.0, the npm checks ignore the `.npmrc` in the scanned repository, so a pull request cannot choose where requests go. Configure a private registry in the workflow instead:
+
+- JavaScript action or CLI: use `actions/setup-node` with `registry-url` (and `scope`), and set `NODE_AUTH_TOKEN` on the scan step.
+- Any variant: set `NPM_CONFIG_*` variables on the scan step, such as `NPM_CONFIG_REGISTRY`, or `NPM_CONFIG_USERCONFIG` with the path of an npm config file that the workflow writes outside the checkout. The Docker action can only read files mounted into its container.
+
+That file can refer to `${NODE_AUTH_TOKEN}` or `${NPM_TOKEN}`. Other variables are not passed to npm. If `cwd` is one package of an npm workspace, scan the workspace root instead: the lockfile there is not read from a subdirectory.
+
+Composer runs without credentials, because the scanned `composer.json` chooses repositories, proxies and TLS settings. An `auth.json` in the scanned directory is ignored too. A private Composer repository is then reported as a check that did not run. To pass `COMPOSER_*` variables, including `COMPOSER_AUTH`, your user-level Composer config, and the tokens Composer reads from git config, set this on the scan step:
+
+```yaml
+env:
+  GHA_SECURITY_CHECKS_COMPOSER_CREDENTIALS: "true"
+```
+
+Composer gets a temporary `HOME`, so `composer` or `php` shims of a version manager that read files in `HOME` may fail and be reported as a check that did not run.
+
+Set it only when you trust everyone who can change the scanned code. Do not set it for pull requests from forks: a changed `composer.json` can send these credentials to another server.
+
+### What a scanned repository can still change
+
+The scanned repository can hide its own findings, for example with the config file, a baseline, `osv-scanner.toml`, `.gitignore`, or Composer's audit and repository settings. It can also commit a lockfile that does not match its manifest: the checks audit what the lockfile says. Review changes to these files.
+
+The secret scanner skips text that reads like a sentence, so it can miss a password written as one.
 
 ## Pull request security checks
 
@@ -151,6 +191,8 @@ Copy `gha-security-checks.example.yml` to one of:
 - `gha-security-checks.yaml`
 - `.gha-security-checks.yml`
 - `.gha-security-checks.yaml`
+
+Report paths and `githubActions.workflowDir` in this file must stay inside the scanned directory and outside `.git`. To write a report elsewhere, use the action inputs or CLI options.
 
 Example:
 

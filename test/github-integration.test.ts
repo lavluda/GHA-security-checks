@@ -75,6 +75,19 @@ describe("publishGitHubReport — PR comment", () => {
     expect(body).toContain("gha-security-checks-ids:[\"f1\"]");
   });
 
+  it("lists findings once on the first run and names the checks that did not run", async () => {
+    const result = scanResult([
+      finding({}),
+      finding({ id: "t", title: "OSV-Scanner is not available", category: "tooling", status: "skipped", scanner: "osv-scanner" })
+    ]);
+    await publishGitHubReport(result, options);
+
+    const body = mocks.octokit.rest.issues.createComment.mock.calls[0]![0].body as string;
+    expect(body.split("**[HIGH]** Title")).toHaveLength(2);
+    expect(body).toContain("## Checks that did not run (1)");
+    expect(body).toContain("- OSV-Scanner is not available (osv-scanner)");
+  });
+
   it("updates the bot's existing comment and reports the delta", async () => {
     mocks.octokit.paginate.mockResolvedValue([
       {

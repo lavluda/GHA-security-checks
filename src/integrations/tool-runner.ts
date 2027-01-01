@@ -1,4 +1,5 @@
 import { spawn } from "node:child_process";
+import { childEnv } from "../core/child-env.js";
 
 export const TOOL_MISSING_EXIT_CODE = 127;
 export const TOOL_TIMEOUT_EXIT_CODE = 124;
@@ -15,6 +16,12 @@ export interface ToolResult {
 export interface ToolRunOptions {
   cwd?: string;
   timeoutMs?: number;
+  /** Extra environment variables the tool may see, such as the credentials of its own registry. */
+  passEnv?: RegExp;
+  /** Values that replace the inherited environment variables. */
+  env?: Record<string, string>;
+  /** The scanned directory when it is not `cwd`. Tools are never taken from it. */
+  scannedDir?: string;
 }
 
 export interface ToolRunner {
@@ -26,6 +33,7 @@ export class ChildProcessToolRunner implements ToolRunner {
     return new Promise((resolve) => {
       const child = spawn(command, args, {
         cwd: options.cwd,
+        env: { ...childEnv(options.scannedDir ?? options.cwd ?? process.cwd(), options.passEnv), ...options.env },
         shell: false,
         windowsHide: true
       });

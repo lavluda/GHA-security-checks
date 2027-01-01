@@ -114,7 +114,7 @@ describe("OsvScanner", () => {
     expect((await run(124))[0]).toMatchObject({ id: "tooling.osv-scanner.timeout", status: "skipped" });
     expect((await run(1, "not json"))[0]).toMatchObject({
       id: "tooling.osv-scanner.parse-failed",
-      description: "stderr text"
+      description: expect.stringContaining("OSV-Scanner ended with exit code")
     });
     expect((await run(2, { results: [] }))[0]?.status).toBe("skipped");
     expect((await run(0, {}))[0]?.status).toBe("skipped");
@@ -158,5 +158,26 @@ describe("OsvScanner", () => {
       changedFiles: new Set([`packages/app/${file}`])
     });
     expect(ran.calls).toHaveLength(1);
+  });
+
+  describe("unreadable lockfiles", () => {
+    const error = "Error during extraction: (extracting as rust/cargolock) w/Cargo.lock: could not extract: toml: line 1";
+
+    it("are incomplete when no other lockfile was read (exit 128)", async () => {
+      const cwd = await tempProject();
+      const toolRunner = runnerReturning(128, "", `${error}\nNo package sources found, --help for usage information.`);
+      expect(await new OsvScanner().scan({ cwd, config: loadConfig({ cwd }), toolRunner })).toMatchObject([
+        { id: "tooling.osv-scanner.extraction-failed", status: "skipped", description: expect.stringContaining("Files that could not be read: 1.") }
+      ]);
+    });
+
+    it.each([0, 1, 127])("are incomplete next to the findings of other lockfiles (exit %i)", async (exitCode) => {
+      const cwd = await tempProject();
+      const toolRunner = runnerReturning(exitCode, osvOutput(cwd), error);
+      expect(await new OsvScanner().scan({ cwd, config: loadConfig({ cwd }), toolRunner })).toMatchObject([
+        { id: "tooling.osv-scanner.extraction-failed", status: "skipped" },
+        { id: "osv.lodash.GHSA-35jh-r3h4-6jhm", status: "open" }
+      ]);
+    });
   });
 });

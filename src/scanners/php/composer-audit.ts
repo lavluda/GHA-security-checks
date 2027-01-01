@@ -2,7 +2,8 @@ import { hasFile } from "../../core/filesystem.js";
 import type { Finding } from "../../core/finding.js";
 import { parseJson } from "../../core/json.js";
 import type { Scanner, ScannerContext } from "../../core/scanner.js";
-import { toolUnavailableFinding, unparsableOutputFinding } from "../../core/tooling.js";
+import { skippedToolFinding, toolFailureText, toolUnavailableFinding, unparsableOutputFinding } from "../../core/tooling.js";
+import { runComposer } from "./run-composer.js";
 
 interface ComposerAuditAdvisory {
   advisoryId?: string;
@@ -20,6 +21,16 @@ interface ComposerAuditAdvisory {
 interface ComposerAuditJson {
   advisories?: Record<string, ComposerAuditAdvisory[]>;
   abandoned?: Record<string, string | null | boolean>;
+  /** Packages on a Composer filter list, such as known malware. */
+  filter?: Record<string, ComposerFilterEntry[]>;
+  "unreachable-repositories"?: string[];
+}
+
+interface ComposerFilterEntry {
+  listName?: string;
+  id?: string | null;
+  reason?: string | null;
+  url?: string | null;
 }
 
 export class ComposerAuditScanner implements Scanner {
@@ -43,14 +54,13 @@ export class ComposerAuditScanner implements Scanner {
     }
 
     // Without --locked Composer audits the installed vendor/ directory, which is empty on a fresh checkout.
-    const args = ["audit", "--format=json", "--no-interaction"];
+    // --no-plugins and --no-scripts stop the scanned repository from running its own code through Composer.
+    const args = ["audit", "--format=json", "--no-interaction", "--no-plugins", "--no-scripts"];
     if (hasFile(context.cwd, "composer.lock")) {
       args.push("--locked");
     }
 
-    const result = await context.toolRunner.run(context.config.tools.composer, args, {
-      cwd: context.cwd
-    });
+    const result = await runComposer(context, args);
 
     const unavailable = toolUnavailableFinding(
       this.name,
@@ -67,7 +77,45 @@ export class ComposerAuditScanner implements Scanner {
       return [unparsableOutputFinding(this.name, "tooling.composer.audit", "Composer audit", result)];
     }
 
+    const reported = [parsed.advisories, parsed.abandoned, parsed.filter].some(
+      (section) => Object.keys(section ?? {}).length > 0
+    );
+    // Composer failed the audit for a reason this scanner does not know; do not report a clean result.
+    if (result.exitCode !== 0 && !reported && !parsed["unreachable-repositories"]) {
+      return [unparsableOutputFinding(this.name, "tooling.composer.audit", "Composer audit", result)];
+    }
+
     const findings: Finding[] = [];
+
+    const unreachable = Object.values(parsed["unreachable-repositories"] ?? {});
+    if (unreachable.length > 0) {
+      findings.push(
+        skippedToolFinding(
+          this.name,
+          "tooling.composer.audit.unreachable",
+          "Composer audit could not reach every repository",
+          `Repositories that could not be reached: ${unreachable.length}. ${toolFailureText("Composer audit", result)}`
+        )
+      );
+    }
+
+    for (const [packageName, entries] of Object.entries(parsed.filter ?? {})) {
+      for (const entry of entries) {
+        const list = entry.listName ?? "filter";
+        findings.push({
+          id: `composer.filter.${packageName}.${entry.id ?? list}`,
+          ruleId: `composer.filter.${list}`,
+          title: `Composer package on the ${list} list: ${packageName}`,
+          description: entry.reason ?? `Composer flagged ${packageName} through its ${list} list.`,
+          category: "vulnerability",
+          severity: list === "malware" ? "critical" : "high",
+          scanner: this.name,
+          status: "open",
+          packageName,
+          references: entry.url ? [entry.url] : undefined
+        });
+      }
+    }
 
     for (const [packageName, advisories] of Object.entries(parsed.advisories ?? {})) {
       for (const advisory of advisories) {

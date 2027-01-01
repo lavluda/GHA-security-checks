@@ -6,9 +6,8 @@ branding:
   color: "green"
 inputs:
   mode:
-    description: "Policy mode: audit, diff, warn, fail-on-high, fail-on-critical, strict, or custom."
+    description: "Policy mode: audit, diff, warn, fail-on-high, fail-on-critical, strict, or custom. Defaults to the config file's mode, else audit."
     required: false
-    default: "audit"
   config:
     description: "Optional path to a gha-security-checks YAML config file."
     required: false
@@ -21,41 +20,35 @@ inputs:
     required: false
     default: "${{ github.token }}"
   comment:
-    description: "Create or update a pull request audit comment when running on a pull request."
+    description: "Create or update a pull request audit comment when running on a pull request. Defaults to the config file, else true."
     required: false
-    default: "true"
   summary:
-    description: "Write the audit report to the GitHub Actions job summary."
+    description: "Write the audit report to the GitHub Actions job summary. Defaults to the config file, else true."
     required: false
-    default: "true"
   annotations:
-    description: "Emit GitHub Actions annotations for findings."
+    description: "Emit GitHub Actions annotations for findings. Defaults to the config file, else true."
     required: false
-    default: "true"
   json-report:
-    description: "JSON report path."
+    description: "JSON report path. Defaults to the config file, else security-results.json."
     required: false
-    default: "security-results.json"
   json-report-enabled:
-    description: "Enable JSON report output."
+    description: "Set to false to disable the JSON report."
     required: false
-    default: "true"
   markdown-report:
-    description: "Markdown report path."
+    description: "Markdown report path. Defaults to the config file, else security-summary.md."
     required: false
-    default: "security-summary.md"
   markdown-report-enabled:
-    description: "Enable Markdown report output."
+    description: "Set to false to disable the Markdown report."
     required: false
-    default: "true"
   sarif-report:
-    description: "SARIF report path."
+    description: "SARIF report path. Defaults to the config file, else security-results.sarif."
     required: false
-    default: "security-results.sarif"
   sarif-report-enabled:
-    description: "Enable SARIF report output."
+    description: "Set to false to disable the SARIF report."
     required: false
-    default: "true"
+  fail-on-incomplete:
+    description: "Set to true to fail when a check could not run (missing tool, timeout, unreadable output). Defaults to the config file's failOnIncomplete, else false."
+    required: false
 outputs:
   failed:
     description: "Whether the configured policy failed."
@@ -97,3 +90,5 @@ runs:
     - "${{ inputs['sarif-report'] }}"
     - "--sarif-report-enabled"
     - "${{ inputs['sarif-report-enabled'] }}"
+    - "--fail-on-incomplete"
+    - "${{ inputs['fail-on-incomplete'] }}"

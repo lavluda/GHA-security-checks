@@ -1,12 +1,16 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { hasFile } from "../../core/filesystem.js";
 import { severityRank, type Finding } from "../../core/finding.js";
 import { parseJson } from "../../core/json.js";
 import type { Scanner, ScannerContext } from "../../core/scanner.js";
 import {
   skippedToolFinding,
+  toolFailureText,
   toolUnavailableFinding,
   unparsableOutputFinding
 } from "../../core/tooling.js";
+import { runNpm } from "./run-npm.js";
 
 interface NpmAuditVulnerability {
   name?: string;
@@ -20,7 +24,8 @@ interface NpmAuditVulnerability {
 
 interface NpmAuditJson {
   vulnerabilities?: Record<string, NpmAuditVulnerability>;
-  error?: { code?: string; summary?: string; detail?: string };
+  metadata?: { vulnerabilities?: Record<string, number> };
+  error?: { code?: string };
 }
 
 interface NpmAdvisory {
@@ -44,17 +49,13 @@ export class NpmAuditScanner implements Scanner {
 
     // In diff mode, skip if no Node manifest was changed
     if (context.changedFiles !== undefined) {
-      const manifests = ["package.json", "package-lock.json", "yarn.lock", "pnpm-lock.yaml"];
+      const manifests = ["package.json", "package-lock.json", "npm-shrinkwrap.json", "yarn.lock", "pnpm-lock.yaml"];
       if (!manifests.some((m) => context.changedFiles!.has(m))) {
         return [];
       }
     }
 
-    const result = await context.toolRunner.run(
-      context.config.tools.npm,
-      ["audit", "--json"],
-      { cwd: context.cwd }
-    );
+    const result = await runNpm(context, ["audit", "--json"]);
 
     const unavailable = toolUnavailableFinding(this.name, "tooling.npm.audit", "npm audit", result);
     if (unavailable) {
@@ -72,15 +73,30 @@ export class NpmAuditScanner implements Scanner {
           this.name,
           "tooling.npm.audit.error",
           "npm audit could not run",
-          parsed.error.summary ?? parsed.error.detail ?? parsed.error.code ?? "npm audit reported an error."
+          toolFailureText("npm audit", result, parsed.error.code)
         )
       ];
     }
 
     if (!parsed.vulnerabilities || typeof parsed.vulnerabilities !== "object" ||
       Array.isArray(parsed.vulnerabilities) ||
+      // A completed audit always has these totals, so an empty reply without them is not a clean result.
+      (Object.keys(parsed.vulnerabilities).length === 0 && !parsed.metadata?.vulnerabilities) ||
       (result.exitCode !== 0 && (result.exitCode !== 1 || Object.keys(parsed.vulnerabilities).length === 0))) {
       return [unparsableOutputFinding(this.name, "tooling.npm.audit", "npm audit", result)];
+    }
+
+    // npm accepts any JSON object as a lockfile and then finds nothing to audit.
+    const lockfile = ["npm-shrinkwrap.json", "package-lock.json"].find((file) => hasFile(context.cwd, file));
+    if (lockfile && !isLockfile(readFileSync(join(context.cwd, lockfile), "utf8"))) {
+      return [
+        skippedToolFinding(
+          this.name,
+          "tooling.npm.audit.invalid-lockfile",
+          "npm audit could not use the lockfile",
+          `${lockfile} has no lockfileVersion, or no packages or dependencies.`
+        )
+      ];
     }
 
     return Object.entries(parsed.vulnerabilities).map(([packageName, vulnerability]) => {
@@ -116,6 +132,18 @@ export class NpmAuditScanner implements Scanner {
       };
     });
   }
+}
+
+function isLockfile(text: string): boolean {
+  const lock = parseJson<{ lockfileVersion?: unknown; packages?: unknown; dependencies?: unknown }>(
+    text.replace(/^\uFEFF/, "")
+  );
+  return (
+    typeof lock?.lockfileVersion === "number" &&
+    [lock.packages, lock.dependencies].some(
+      (entries) => typeof entries === "object" && entries !== null && !Array.isArray(entries)
+    )
+  );
 }
 
 function advisoriesOf(vulnerability: NpmAuditVulnerability): NpmAdvisory[] {

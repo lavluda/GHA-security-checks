@@ -213,3 +213,89 @@ describe("WorkflowHardeningScanner — details", () => {
     expect(findings.some((f) => f.ruleId === "workflow.pull-request-target")).toBe(true);
   });
 });
+
+describe("WorkflowHardeningScanner — evasion", () => {
+  const runStep = (script: string) =>
+    scanWorkflow(JSON.stringify({ on: "push", permissions: {}, jobs: { a: { steps: [{ run: script }] } } }));
+
+  it.each([
+    "${{ format('{0}', github.event.issue.title) }}",
+    "${{ format('}}', github.head_ref) }}",
+    "${{ github.event['issue']['title'] }}",
+    "${{ github['head_ref'] }}",
+    "${{ github.event.commits[0].message }}",
+    "${{ join(github.event.commits.*.message, ' ') }}",
+    "${{ github.event.*.title }}",
+    "${{ github.event.workflow_run.display_title }}",
+    "${{ toJSON(github.event) }}",
+    "${{ github.sha }} ${{\n  github.head_ref\n}}"
+  ])("detects %s", async (expression) => {
+    const findings = await runStep(`echo "${expression}"`);
+    expect(findings.map((f) => f.ruleId)).toEqual(["workflow.untrusted-expression"]);
+  });
+
+  it.each([
+    "${{ github.event.issue.number }}",
+    "${{ github.event.pull_request.head.sha }}",
+    "${{ matrix['os'] }}",
+    "${{ toJSON(matrix) }}",
+    "${{ toJSON(github.event.pull_request.labels) }}",
+    "github.head_ref outside an expression ${{ github.sha }}"
+  ])("does not flag %s", async (expression) => {
+    expect(await runStep(`echo "${expression}"`)).toEqual([]);
+  });
+
+  it("stays fast on many unterminated expressions", async () => {
+    const started = Date.now();
+    await runStep("${{ ".repeat(100_000));
+    expect(Date.now() - started).toBeLessThan(3_000);
+  });
+
+  it("keeps scanning when a job or step is empty", async () => {
+    const cwd = await tempProject({
+      ".github/workflows/a.yml": "on: push\npermissions: {}\njobs:\n  empty:\n  b:\n    steps:\n      -\n      - uses: x/y@v1\n",
+      ".github/workflows/b.yml": "on: pull_request_target\npermissions: {}\njobs: {}\n"
+    });
+    const findings = await new WorkflowHardeningScanner().scan({
+      cwd,
+      config: loadConfig({ cwd }),
+      toolRunner: runnerReturning(0)
+    });
+    expect(findings.map((f) => f.ruleId)).toEqual(["workflow.action-unpinned", "workflow.pull-request-target"]);
+  });
+});
+
+describe("WorkflowHardeningScanner — composite actions", () => {
+  it("checks the steps of composite actions, wherever they live", async () => {
+    const action = [
+      "name: x",
+      "runs:",
+      "  using: composite",
+      "  steps:",
+      "    - uses: third/party@v1",
+      "    - run: echo ${{ github.head_ref }}",
+      "      shell: bash"
+    ].join("\n");
+    const cwd = await tempProject({
+      "action.yml": action,
+      ".github/actions/x/action.yaml": action,
+      "node_modules/dep/action.yml": action
+    });
+    const scan = (changedFiles?: Set<string>) =>
+      new WorkflowHardeningScanner().scan({
+        cwd,
+        config: loadConfig({ cwd }),
+        toolRunner: runnerReturning(0),
+        changedFiles
+      });
+
+    expect((await scan()).map((f) => f.id).sort()).toEqual([
+      "workflow.action-unpinned..github/actions/x/action.yaml.runs.0",
+      "workflow.action-unpinned.action.yml.runs.0",
+      "workflow.untrusted-expression..github/actions/x/action.yaml.runs.1",
+      "workflow.untrusted-expression.action.yml.runs.1"
+    ]);
+    expect((await scan(new Set(["action.yml"]))).every((f) => f.location?.file === "action.yml")).toBe(true);
+    expect(await scan(new Set(["README.md"]))).toEqual([]);
+  });
+});

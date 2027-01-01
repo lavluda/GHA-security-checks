@@ -1,36 +1,42 @@
 import { readFileSync } from "node:fs";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import YAML from "yaml";
-import { listWorkflowFiles } from "../../core/filesystem.js";
+import { isOutside, listActionFiles, listFiles, listWorkflowFiles } from "../../core/filesystem.js";
 import type { Finding } from "../../core/finding.js";
 import type { Scanner, ScannerContext } from "../../core/scanner.js";
+import { skippedToolFinding, yamlErrorText } from "../../core/tooling.js";
 
 interface WorkflowJob {
   permissions?: unknown;
   uses?: unknown;
-  steps?: Array<Record<string, unknown>>;
+  steps?: unknown;
 }
 
 interface WorkflowDocument {
   on?: unknown;
   permissions?: unknown;
-  jobs?: Record<string, WorkflowJob>;
+  jobs?: Record<string, WorkflowJob | null>;
+  /** Present in composite action metadata (action.yml) instead of `jobs`. */
+  runs?: { steps?: unknown } | null;
 }
 
 const fullShaPattern = /^[a-f0-9]{40}$/i;
 
-// Context values an outside contributor controls (titles, bodies, branch names, commit messages, ...).
+// Context values an outside contributor controls (titles, bodies, branch names, commit messages, ...),
+// matched against an expression normalised by normalizeExpression().
 const untrustedExpressionPattern = new RegExp(
-  String.raw`\$\{\{[^}]*\b(?:` +
+  String.raw`\b(?:` +
     [
       String.raw`github\.head_ref`,
-      String.raw`github\.event\.(?:issue|pull_request|discussion)\.(?:title|body)`,
-      String.raw`github\.event\.pull_request\.head\.(?:ref|label|repo\.default_branch)`,
+      String.raw`github\.event\.(?:issue|pull_request|discussion|\*)\.(?:title|body)`,
+      String.raw`github\.event\.(?:pull_request|\*)\.head\.(?:ref|label|repo\.default_branch)`,
       String.raw`github\.event\.(?:comment|review|review_comment)\.body`,
-      String.raw`github\.event\.pages\.[^.}]*\.page_name`,
-      String.raw`github\.event\.commits\.[^.}]*\.(?:message|author\.(?:name|email))`,
+      String.raw`github\.event\.pages\.[^.]*\.page_name`,
+      String.raw`github\.event\.commits\.[^.]*\.(?:message|author\.(?:name|email))`,
       String.raw`github\.event\.head_commit\.(?:message|author\.(?:name|email))`,
-      String.raw`github\.event\.workflow_run\.(?:head_branch|head_commit\.message|head_repository\.description|pull_requests\.[^.}]*\.head\.ref)`
+      String.raw`github\.event\.workflow_run\.(?:head_branch|display_title|head_commit\.(?:message|author\.(?:name|email))|head_repository\.description|pull_requests\.[^.]*\.head\.ref)`,
+      // Serialising a whole object includes the untrusted fields inside it.
+      String.raw`toJSON\(github(?:\.event(?:\.(?:issue|pull_request(?:\.head)?|discussion|comment|review|review_comment|pages|commits|head_commit|workflow_run))?)?\)`
     ].join("|") +
     String.raw`)`,
   "i"
@@ -44,25 +50,61 @@ export class WorkflowHardeningScanner implements Scanner {
       return [];
     }
 
-    const allFiles = listWorkflowFiles(context.cwd, context.config.githubActions.workflowDir);
+    const workflowFiles = new Set(
+      listWorkflowFiles(context.cwd, context.config.githubActions.workflowDir)
+    );
+    const findings: Finding[] = [];
+    let actionFiles: string[] = [];
+    try {
+      actionFiles = listActionFiles(context.cwd);
+    } catch (error) {
+      // An unreadable directory elsewhere in the repository must not hide the workflow findings.
+      findings.push(
+        skippedToolFinding(
+          this.name,
+          "tooling.workflow.action-discovery-failed",
+          "Composite actions were not checked",
+          error instanceof Error ? error.message : String(error)
+        )
+      );
+    }
+    const allFiles = [...new Set([...workflowFiles, ...actionFiles])];
 
-    // In diff mode, only check workflow files that were changed
+    const workflowDir = resolve(context.cwd, context.config.githubActions.workflowDir);
+    for (const link of listFiles({ root: context.cwd, exclude: [".git", "node_modules", "vendor"], links: true })) {
+      const file = link.replace(/\\/g, "/");
+      const inWorkflowDir = !isOutside(workflowDir, resolve(context.cwd, link));
+      if (
+        !(inWorkflowDir ? /\.ya?ml$/ : /(?:^|\/)action\.ya?ml$/).test(file) ||
+        (context.changedFiles !== undefined && !context.changedFiles.has(file))
+      ) {
+        continue;
+      }
+      findings.push(
+        skippedToolFinding(
+          this.name,
+          `tooling.workflow.linked-file.${file}`,
+          `Workflow or action file is a symbolic link: ${file}`,
+          "The file was not checked because symbolic links are not followed."
+        )
+      );
+    }
+
+    // In diff mode, only check workflow and action files that were changed
     const files =
       context.changedFiles !== undefined
         ? allFiles.filter((f) => context.changedFiles!.has(f))
         : allFiles;
 
-    const findings: Finding[] = [];
-
     for (const file of files) {
       let workflow: WorkflowDocument | null;
       try {
-        workflow = YAML.parse(readFileSync(join(context.cwd, file), "utf8")) as WorkflowDocument | null;
+        workflow = YAML.parse(readFileSync(join(context.cwd, file), "utf8"), { logLevel: "error" }) as WorkflowDocument | null;
       } catch (error) {
         findings.push({
           id: `tooling.workflow.parse-failed.${file}`,
-          title: `Workflow could not be parsed: ${file}`,
-          description: error instanceof Error ? error.message.split("\n")[0] ?? "Invalid YAML." : "Invalid YAML.",
+          title: `${workflowFiles.has(file) ? "Workflow" : "Action"} could not be parsed: ${file}`,
+          description: yamlErrorText(error),
           category: "tooling",
           severity: "info",
           scanner: this.name,
@@ -75,8 +117,10 @@ export class WorkflowHardeningScanner implements Scanner {
         continue;
       }
 
-      findings.push(...checkWorkflowTriggers(file, workflow));
-      findings.push(...checkPermissions(file, workflow));
+      if (workflowFiles.has(file)) {
+        findings.push(...checkWorkflowTriggers(file, workflow));
+        findings.push(...checkPermissions(file, workflow));
+      }
       findings.push(...checkSteps(file, workflow, context.config.githubActions.allowUnpinnedOfficialActions));
     }
 
@@ -121,11 +165,16 @@ function checkWorkflowTriggers(file: string, workflow: WorkflowDocument): Findin
   return findings;
 }
 
+/** Tolerates malformed jobs (e.g. `build:` with no body) so one file cannot abort the whole scan. */
+function jobEntries(workflow: WorkflowDocument): Array<[string, WorkflowJob]> {
+  return Object.entries(workflow.jobs ?? {}).map(([name, job]) => [name, job ?? {}]);
+}
+
 function checkPermissions(file: string, workflow: WorkflowDocument): Finding[] {
   const findings: Finding[] = [];
 
-  const jobs = Object.values(workflow.jobs ?? {});
-  const everyJobSetsPermissions = jobs.length > 0 && jobs.every((job) => job.permissions !== undefined);
+  const jobs = jobEntries(workflow);
+  const everyJobSetsPermissions = jobs.length > 0 && jobs.every(([, job]) => job.permissions !== undefined);
 
   if (workflow.permissions === undefined && !everyJobSetsPermissions) {
     findings.push({
@@ -155,7 +204,7 @@ function checkPermissions(file: string, workflow: WorkflowDocument): Finding[] {
     });
   }
 
-  for (const [jobName, job] of Object.entries(workflow.jobs ?? {})) {
+  for (const [jobName, job] of jobs) {
     if (hasWriteAllPermissions(job.permissions)) {
       findings.push({
         id: `workflow.job-permissions.write-all.${file}.${jobName}`,
@@ -177,7 +226,13 @@ function checkPermissions(file: string, workflow: WorkflowDocument): Finding[] {
 function checkSteps(file: string, workflow: WorkflowDocument, allowOfficialTags: boolean): Finding[] {
   const findings: Finding[] = [];
 
-  for (const [jobName, job] of Object.entries(workflow.jobs ?? {})) {
+  // A composite action keeps its steps under `runs`, so treat that as one more job.
+  const jobs = jobEntries(workflow);
+  if (workflow.runs?.steps !== undefined) {
+    jobs.push(["runs", { steps: workflow.runs.steps }]);
+  }
+
+  for (const [jobName, job] of jobs) {
     // Reusable workflows are referenced at job level and carry the same supply-chain risk.
     if (typeof job.uses === "string" && shouldFlagActionRef(job.uses, allowOfficialTags)) {
       findings.push({
@@ -193,7 +248,9 @@ function checkSteps(file: string, workflow: WorkflowDocument, allowOfficialTags:
       });
     }
 
-    for (const [index, step] of (job.steps ?? []).entries()) {
+    const steps = Array.isArray(job.steps) ? (job.steps as unknown[]) : [];
+    for (const [index, rawStep] of steps.entries()) {
+      const step = (rawStep ?? {}) as Record<string, unknown>;
       const uses = typeof step.uses === "string" ? step.uses : undefined;
       if (uses && shouldFlagActionRef(uses, allowOfficialTags)) {
         findings.push({
@@ -215,7 +272,7 @@ function checkSteps(file: string, workflow: WorkflowDocument, allowOfficialTags:
       const script =
         typeof step.run === "string"
           ? step.run
-          : uses?.startsWith("actions/github-script@") && typeof withInputs.script === "string"
+          : uses?.toLowerCase().startsWith("actions/github-script@") && typeof withInputs.script === "string"
             ? withInputs.script
             : undefined;
       if (script && containsUntrustedGithubExpression(script)) {
@@ -277,5 +334,34 @@ function shouldFlagActionRef(uses: string, allowOfficialTags: boolean): boolean 
 }
 
 function containsUntrustedGithubExpression(value: string): boolean {
-  return untrustedExpressionPattern.test(value);
+  return expressionsIn(value).some((expression) =>
+    untrustedExpressionPattern.test(normalizeExpression(expression))
+  );
+}
+
+/** Returns the body of every `${{ }}`. A `}}` inside a quoted string does not end the expression. */
+function expressionsIn(script: string): string[] {
+  const expressions: string[] = [];
+  let start = script.indexOf("${{");
+  while (start !== -1) {
+    let end = start + 3;
+    let quoted = false;
+    while (end < script.length && (quoted || !script.startsWith("}}", end))) {
+      if (script[end] === "'") {
+        quoted = !quoted;
+      }
+      end += 1;
+    }
+    expressions.push(script.slice(start + 3, end));
+    start = script.indexOf("${{", end);
+  }
+  return expressions;
+}
+
+/** Rewrites `a['b']` as `a.b` and `a[0]` as `a.*` so every way to reach a property looks the same. */
+function normalizeExpression(expression: string): string {
+  return expression
+    .replace(/\s+/g, "")
+    .replace(/\['([^']*)'\]/g, ".$1")
+    .replace(/\[[^[\]]*\]/g, ".*");
 }

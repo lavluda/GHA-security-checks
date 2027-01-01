@@ -2,6 +2,8 @@ import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import YAML from "yaml";
 import { z } from "zod";
+import { resolveInside } from "./filesystem.js";
+import { yamlErrorText } from "./tooling.js";
 import { severityRank, type FindingCategory, type FindingSeverity } from "./finding.js";
 
 export const configFileCandidates = [
@@ -37,17 +39,26 @@ const regexSchema = z.string().refine(
 
 const severitySchema = z.enum(["info", "low", "medium", "high", "critical"]);
 
+// A sentence such as "The password is incorrect.": a capital or non-ASCII first letter, only words and short numbers,
+// final punctuation, and a word that is common in messages or a non-ASCII letter. Anything less clear is reported.
+const messageWord =
+  "(?:\\d{1,3}|[:(]?[a-z\\u0080-\\uffff]+(?:[-_][a-z\\u0080-\\uffff]+)*)[,:;)]?";
+const messageText =
+  "(?=(?-i:[A-Z])|[^\\x00-\\x7f])" +
+  "(?=[^'\"]*(?:[^\\x00-\\x7f]|\\b(?:the|this|your|is|are|was|must|please|cannot|not|forgot|invalid|incorrect|required)\\b))" +
+  `${messageWord}(?: ${messageWord})*(?:[.?!]|(?<=[\\u3002\\uff01\\uff1f]))['"]`;
+
 const defaultSecretPatterns = [
   {
     id: "private-key",
     label: "Private key material",
-    regex: "-----BEGIN (?:RSA |EC |OPENSSH |DSA |PGP )?PRIVATE KEY-----",
+    regex: "-----BEGIN (?:RSA |EC |OPENSSH |DSA |PGP )?PRIVATE KEY(?: BLOCK)?-----",
     severity: "critical" as const
   },
   {
     id: "github-token",
     label: "GitHub token",
-    regex: "gh[pousr]_[A-Za-z0-9_]{36,255}",
+    regex: "(?:gh[pousr]|github_pat)_[A-Za-z0-9_]{36,255}",
     severity: "critical" as const
   },
   {
@@ -59,7 +70,9 @@ const defaultSecretPatterns = [
   {
     id: "generic-secret-assignment",
     label: "Potential secret assignment",
-    regex: "(api[_-]?key|secret|token|password)\\s*[:=]\\s*['\\\"][^'\\\"]{12,}['\\\"]",
+    // Also matches quoted keys (JSON, PHP arrays). A value that is only a `${{ }}` expression is not a secret.
+    regex:
+      `(api[_-]?key|secret|token|password)['"]?\\s*(?:=>|[:=])\\s*['"](?!\\$\\{\\{[^'"}]*\\}\\}['"])(?!${messageText})[^'"]{12,}['"]`,
     severity: "medium" as const
   }
 ];
@@ -203,9 +216,22 @@ export function loadConfig(options: LoadConfigOptions): SecurityCheckConfig {
       "gha-security-checks: the `tools` key in the config file is ignored; tool commands can only be set programmatically."
     );
   }
+  // The scanned repository owns this file. Only an input, CLI option or override may use a path elsewhere.
+  for (const [name, path] of Object.entries(objectValue(fileConfig.outputs))) {
+    const override = options.overrides?.outputs?.[name as keyof SecurityCheckConfig["outputs"]];
+    if (typeof path === "string" && override === undefined) {
+      resolveInside(options.cwd, path);
+    }
+  }
+  const { workflowDir } = objectValue(fileConfig.githubActions);
+  if (typeof workflowDir === "string" && options.overrides?.githubActions?.workflowDir === undefined) {
+    resolveInside(options.cwd, workflowDir);
+  }
   return configSchema.parse({
     ...fileConfig,
     ...options.overrides,
+    // Callers pass `undefined` for options the user did not set; that must not hide the config file.
+    mode: options.overrides?.mode ?? fileConfig.mode,
     failOn: {
       ...objectValue(fileConfig.failOn),
       ...options.overrides?.failOn
@@ -237,7 +263,9 @@ export function loadConfig(options: LoadConfigOptions): SecurityCheckConfig {
     },
     outputs: {
       ...objectValue(fileConfig.outputs),
-      ...options.overrides?.outputs
+      ...Object.fromEntries(
+        Object.entries(options.overrides?.outputs ?? {}).filter(([, value]) => value !== undefined)
+      )
     }
   });
 }
@@ -252,9 +280,24 @@ function readConfigFile(cwd: string, configPath?: string): Record<string, unknow
       continue;
     }
 
+    // An input or CLI option may name any file, but a committed symlink may not.
+    if (!configPath) {
+      resolveInside(cwd, path);
+    }
     const raw = readFileSync(path, "utf8");
-    const parsed = YAML.parse(raw);
-    return typeof parsed === "object" && parsed !== null ? parsed : {};
+    let parsed: unknown;
+    try {
+      // Warnings would go to the log and quote the file, like the error message does.
+      parsed = YAML.parse(raw, { logLevel: "error" });
+    } catch (error) {
+      throw new Error(`Config file could not be read: ${path}. ${yamlErrorText(error)}`);
+    }
+    return objectValue(parsed);
+  }
+
+  // Falling back to the defaults here would silently drop the policy the user asked for.
+  if (configPath) {
+    throw new Error(`Config file not found: ${configPath}`);
   }
 
   return {};

@@ -10,9 +10,10 @@
 
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { resolve, join } from "node:path";
+import { dirname, resolve, join } from "node:path";
 import { tmpdir } from "node:os";
 import { mkdtemp, cp } from "node:fs/promises";
+import YAML from "yaml";
 import { beforeAll, afterAll, describe, expect, it } from "vitest";
 
 const root = resolve(import.meta.dirname, "..");
@@ -214,4 +215,47 @@ describe("CLI: baseline and suppressions", () => {
     expect(cli(dir, ["suppress", "ignored", "--category", "secret"]).status).toBe(0);
     expect(cli(dir, ["--mode", "strict", "--no-json", "--no-markdown", "--no-sarif"]).status).toBe(0);
   });
+});
+
+// ─── action inputs ───────────────────────────────────────────────────────────
+
+describe("Docker action: inputs", () => {
+  /** Runs the action entry point with the arguments action.yml would pass for the given `with:` values. */
+  function runAction(manifest: string, inputs: Record<string, string>) {
+    const action = YAML.parse(readFileSync(join(root, manifest), "utf8")) as {
+      inputs: Record<string, { default?: string }>;
+      runs: { args: string[] };
+    };
+    const args = action.runs.args.map((arg) =>
+      arg.replace(/\$\{\{ inputs(?:\.|\[')([\w-]+)(?:'\])? \}\}/, (_, name: string) => {
+        expect(Object.keys(action.inputs)).toContain(name);
+        return inputs[name] ?? action.inputs[name]?.default ?? "";
+      })
+    );
+    const result = spawnSync(process.execPath, [join(root, "dist", "action", "main.js"), ...args], {
+      encoding: "utf8",
+      timeout: 30_000,
+      env: { PATH: dirname(process.execPath) }
+    });
+    return { status: result.status, stdout: result.stdout };
+  }
+
+  it.each(["action.yml", "docker/action.yml"])("%s lets the config file decide unset inputs", async (manifest) => {
+    const dir = await mkdtemp(join(tmpdir(), "gha-e2e-action-"));
+    writeFileSync(join(dir, ".env"), "TOKEN=abc\n");
+    const inputs = { cwd: dir, "github-token": "" };
+
+    expect(runAction(manifest, inputs).status).toBe(0);
+    expect(existsSync(join(dir, "security-results.json"))).toBe(true);
+
+    writeFileSync(
+      join(dir, "gha-security-checks.yml"),
+      "mode: fail-on-high\noutputs: { json: custom.json }\n"
+    );
+    expect(runAction(manifest, inputs).status).toBe(1);
+    expect(existsSync(join(dir, "custom.json"))).toBe(true);
+    expect(runAction(manifest, { ...inputs, mode: "audit" }).status).toBe(0);
+    // osv-scanner is not on this PATH, so the scan is incomplete.
+    expect(runAction(manifest, { ...inputs, mode: "audit", "fail-on-incomplete": "true" }).status).toBe(1);
+  }, 60_000);
 });

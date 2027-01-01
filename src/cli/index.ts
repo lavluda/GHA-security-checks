@@ -4,6 +4,7 @@ import { runSecurityCheck, type PolicyMode } from "../index.js";
 import { VERSION, COMMIT } from "../core/version.js";
 import { saveBaseline } from "../core/baseline.js";
 import { loadConfig } from "../core/config.js";
+import { resolveInside } from "../core/filesystem.js";
 import { addSuppression, listSuppressions, removeSuppression } from "../core/config-editor.js";
 
 const program = new Command();
@@ -84,10 +85,11 @@ baselineCmd
       }
     });
 
-    const file: string =
-      options.file ??
-      loadConfig({ cwd: options.cwd, configPath: options.config }).baseline ??
-      "security-baseline.json";
+    const configured = loadConfig({ cwd: options.cwd, configPath: options.config }).baseline;
+    const file: string = options.file ?? configured ?? "security-baseline.json";
+    if (options.file === undefined) {
+      resolveInside(options.cwd, file);
+    }
     saveBaseline(options.cwd, file, result.findings);
 
     const openCount = result.findings.filter((f) => f.status === "open").length;

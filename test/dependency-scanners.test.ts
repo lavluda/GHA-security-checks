@@ -101,6 +101,20 @@ describe("OsvScanner skip conditions", () => {
   });
 });
 
+describe("diff mode dependency file names", () => {
+  it.each([
+    [new OsvScanner(), "api/requirements-dev.txt"],
+    [new OsvScanner(), "npm-shrinkwrap.json"],
+    [new NpmAuditScanner(), "npm-shrinkwrap.json"],
+    [new NpmOutdatedScanner(), "npm-shrinkwrap.json"]
+  ] as const)("%o runs when %s changed", async (scanner, file) => {
+    const cwd = await tempProject(nodeFiles);
+    const toolRunner = runnerReturning(0, {});
+    await scanner.scan({ cwd, config: loadConfig({ cwd }), toolRunner, changedFiles: new Set([file]) });
+    expect(toolRunner.calls).toHaveLength(1);
+  });
+});
+
 describe("tool failures", () => {
   it.each([
     [new NpmAuditScanner(), nodeFiles, "tooling.npm.audit"],

@@ -1,8 +1,10 @@
-import { basename, isAbsolute, relative } from "node:path";
+import { listFiles } from "../../core/filesystem.js";
+import { realpathSync } from "node:fs";
+import { basename, isAbsolute, join, relative, resolve } from "node:path";
 import type { Finding } from "../../core/finding.js";
 import { parseJson } from "../../core/json.js";
 import type { Scanner, ScannerContext } from "../../core/scanner.js";
-import { toolUnavailableFinding, unparsableOutputFinding } from "../../core/tooling.js";
+import { skippedToolFinding, toolFailureText, toolUnavailableFinding, unparsableOutputFinding } from "../../core/tooling.js";
 
 interface OsvPackage {
   name?: string;
@@ -62,6 +64,7 @@ const dependencyFileNames = new Set([
   "go.sum",
   "gradle.lockfile",
   "mix.lock",
+  "npm-shrinkwrap.json",
   "package-lock.json",
   "package_config.json",
   "Package.resolved",
@@ -75,12 +78,26 @@ const dependencyFileNames = new Set([
   "pubspec.lock",
   "pylock.toml",
   "renv.lock",
-  "requirements.txt",
   "stack.yaml.lock",
   "uv.lock",
   "verification-metadata.xml",
   "yarn.lock"
 ]);
+
+function isDependencyFile(file: string): boolean {
+  return dependencyFileNames.has(basename(file)) || /requirements[^/]*\.txt$/.test(file) || file.endsWith(".csproj") || file.endsWith(".deps.json");
+}
+
+/** True when the scan read the link's target as the same kind of file. */
+function isTargetScanned(cwd: string, link: string, scanned: Set<string>): boolean {
+  const kind = (file: string): string => basename(file).replace(/^.*requirements.*\.txt$/, "requirements.txt");
+  try {
+    const target = realpathSync(join(cwd, link));
+    return kind(target) === kind(link) && scanned.has(resolve(cwd, relative(realpathSync(cwd), target)));
+  } catch {
+    return false;
+  }
+}
 
 export class OsvScanner implements Scanner {
   readonly name = "osv-scanner";
@@ -92,32 +109,63 @@ export class OsvScanner implements Scanner {
 
     // A dependency file change triggers the same recursive scan as a full run.
     if (context.changedFiles !== undefined) {
-      if (![...context.changedFiles].some((file) =>
-        dependencyFileNames.has(basename(file)) || file.endsWith(".csproj") || file.endsWith(".deps.json")
-      )) {
+      if (![...context.changedFiles].some(isDependencyFile)) {
         return [];
       }
     }
 
     const result = await context.toolRunner.run(
       context.config.tools.osvScanner,
-      ["scan", "source", "--format=json", "--recursive", context.cwd],
+      ["scan", "source", "--format=json", "--all-packages", "--recursive", context.cwd],
       { cwd: context.cwd }
     );
 
-    const unavailable = toolUnavailableFinding(this.name, "tooling.osv-scanner", "OSV-Scanner", result);
+    // OSV-Scanner exits with 128 or 127 when it cannot read a lockfile, the same codes as for "no lockfiles" and "missing".
+    const unreadable = result.stderr
+      .split("\n")
+      .filter((line) => /Error during extraction:|Attempted to scan lockfile but failed/.test(line));
+    const parsed = parseJson<OsvJson>(result.stdout);
+    // OSV-Scanner skips symlinks without a message. With --all-packages the results name every file it read.
+    const scanned = new Set(
+      (Array.isArray(parsed?.results) ? parsed.results : []).map((entry) => resolve(context.cwd, entry.source?.path ?? ""))
+    );
+    const linked = listFiles({ root: context.cwd, exclude: [".git"], links: true }).filter(
+      (link) => isDependencyFile(link) && !isTargetScanned(context.cwd, link, scanned)
+    );
+    const incomplete: Finding[] = [];
+    if (unreadable.length > 0) {
+      incomplete.push(
+        skippedToolFinding(
+          this.name,
+          "tooling.osv-scanner.extraction-failed",
+          "OSV-Scanner could not read every dependency file",
+          `Files that could not be read: ${unreadable.length}. ${toolFailureText("OSV-Scanner", result)}`
+        )
+      );
+    }
+    if (linked.length > 0) {
+      incomplete.push(
+        skippedToolFinding(
+          this.name,
+          "tooling.osv-scanner.linked-files",
+          "OSV-Scanner does not read dependency files that are symbolic links",
+          linked.join("\n")
+        )
+      );
+    }
+
+    const unavailable = unreadable.length > 0 ? undefined : toolUnavailableFinding(this.name, "tooling.osv-scanner", "OSV-Scanner", result);
     if (unavailable) {
       return [unavailable];
     }
 
     // osv-scanner exits with 128 when it finds no scannable sources.
     if (result.exitCode === 128) {
-      return [];
+      return incomplete;
     }
 
-    const parsed = parseJson<OsvJson>(result.stdout);
     if (!Array.isArray(parsed?.results) ||
-      (result.exitCode !== 0 && (result.exitCode !== 1 || parsed.results.length === 0))) {
+      (result.exitCode !== 0 && unreadable.length === 0 && (result.exitCode !== 1 || parsed.results.length === 0))) {
       return [unparsableOutputFinding(this.name, "tooling.osv-scanner", "OSV-Scanner", result)];
     }
 
@@ -161,7 +209,7 @@ export class OsvScanner implements Scanner {
       }
     }
 
-    return [...findings.values()];
+    return [...incomplete, ...findings.values()];
   }
 }
 

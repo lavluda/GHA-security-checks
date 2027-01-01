@@ -7,6 +7,7 @@ import {
   toolUnavailableFinding,
   unparsableOutputFinding
 } from "../../core/tooling.js";
+import { runNpm } from "./run-npm.js";
 
 interface NpmOutdatedPackage {
   current?: string;
@@ -30,7 +31,7 @@ export class NpmOutdatedScanner implements Scanner {
 
     // In diff mode, skip if no Node manifest was changed
     if (context.changedFiles !== undefined) {
-      const manifests = ["package.json", "package-lock.json", "yarn.lock", "pnpm-lock.yaml"];
+      const manifests = ["package.json", "package-lock.json", "npm-shrinkwrap.json", "yarn.lock", "pnpm-lock.yaml"];
       if (!manifests.some((m) => context.changedFiles!.has(m))) {
         return [];
       }
@@ -49,11 +50,7 @@ export class NpmOutdatedScanner implements Scanner {
       ];
     }
 
-    const result = await context.toolRunner.run(
-      context.config.tools.npm,
-      ["outdated", "--json"],
-      { cwd: context.cwd }
-    );
+    const result = await runNpm(context, ["outdated", "--json"]);
 
     const unavailable = toolUnavailableFinding(
       this.name,
@@ -73,7 +70,7 @@ export class NpmOutdatedScanner implements Scanner {
     const parsed = parseJson<Record<string, NpmOutdatedPackage>>(result.stdout);
     if (!parsed || typeof parsed !== "object" || Array.isArray(parsed) || "error" in parsed ||
       (result.exitCode !== 0 && (result.exitCode !== 1 || Object.keys(parsed).length === 0))) {
-      return [unparsableOutputFinding(this.name, "tooling.npm.outdated", "npm outdated", result)];
+      return [unparsableOutputFinding(this.name, "tooling.npm.outdated", "npm outdated", result, npmErrorCode(parsed))];
     }
 
     return Object.entries(parsed)
@@ -97,6 +94,10 @@ export class NpmOutdatedScanner implements Scanner {
         }
       }));
   }
+}
+
+function npmErrorCode(reply: unknown): unknown {
+  return (reply as { error?: { code?: unknown } } | undefined)?.error?.code;
 }
 
 function normalizeOutdatedSeverity(pkg: NpmOutdatedPackage): Finding["severity"] {

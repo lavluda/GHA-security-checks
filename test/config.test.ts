@@ -153,3 +153,25 @@ describe("loadConfig — tools are never read from the config file", () => {
     expect(config.tools.npm).toBe("npm");
   });
 });
+
+describe("loadConfig — the requested policy is never silently dropped", () => {
+  it("keeps config file values when an override is undefined", async () => {
+    const cwd = await tempDir();
+    await writeFile(
+      join(cwd, "gha-security-checks.yml"),
+      "mode: fail-on-high\noutputs: { json: out.json, prComment: false }\n",
+      "utf8"
+    );
+    const config = loadConfig({
+      cwd,
+      overrides: { mode: undefined, outputs: { json: undefined, prComment: undefined } }
+    });
+    expect(config.mode).toBe("fail-on-high");
+    expect(config.outputs).toMatchObject({ json: "out.json", prComment: false, sarif: "security-results.sarif" });
+  });
+
+  it("throws when an explicitly requested config file does not exist", async () => {
+    const cwd = await tempDir();
+    expect(() => loadConfig({ cwd, configPath: "typo.yml" })).toThrow("Config file not found: typo.yml");
+  });
+});

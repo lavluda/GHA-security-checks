@@ -60,7 +60,7 @@ describe("ComposerAuditScanner", () => {
     });
     expect(garbled[0]).toMatchObject({
       id: "tooling.composer.audit.parse-failed",
-      description: "composer exploded"
+      description: expect.stringContaining("Composer audit ended with exit code 1.")
     });
   });
 });
@@ -85,6 +85,16 @@ describe("ComposerOutdatedScanner", () => {
     ]);
   });
 
+  it("reads the reply Composer gives for --locked", async () => {
+    const cwd = await tempProject({ "composer.json": "{}", "composer.lock": "{}" });
+    const findings = await new ComposerOutdatedScanner().scan({
+      cwd,
+      config: loadConfig({ cwd }),
+      toolRunner: runnerReturning(0, { locked: [{ name: "a/a", version: "1.0.0", latest: "2.0.0" }] })
+    });
+    expect(findings).toMatchObject([{ id: "composer.outdated.a/a", status: "open" }]);
+  });
+
   it("uses distinct tooling ids from the audit scanner", async () => {
     const cwd = await tempProject({ "composer.json": "{}" });
     const findings = await new ComposerOutdatedScanner().scan({
@@ -93,5 +103,68 @@ describe("ComposerOutdatedScanner", () => {
       toolRunner: runnerReturning(127)
     });
     expect(findings[0]?.id).toBe("tooling.composer.outdated.missing");
+  });
+});
+
+describe("Composer scanners — untrusted repositories and unknown failures", () => {
+  it("never lets the scanned repository run its scripts or plugins", async () => {
+    const cwd = await tempProject({ "composer.json": "{}" });
+    const config = loadConfig({ cwd });
+    const toolRunner = runnerReturning(0, { advisories: {}, installed: [] });
+
+    await new ComposerAuditScanner().scan({ cwd, config, toolRunner });
+    await new ComposerOutdatedScanner().scan({ cwd, config, toolRunner });
+
+    expect(toolRunner.calls).toHaveLength(2);
+    for (const call of toolRunner.calls) {
+      expect(call.args).toEqual(expect.arrayContaining(["--no-plugins", "--no-scripts"]));
+    }
+  });
+
+  it("reports packages on Composer's malware list", async () => {
+    const cwd = await tempProject({ "composer.json": "{}" });
+    const findings = await new ComposerAuditScanner().scan({
+      cwd,
+      config: loadConfig({ cwd }),
+      toolRunner: runnerReturning(1, {
+        advisories: [],
+        abandoned: [],
+        filter: { "evil/pkg": [{ packageName: "evil/pkg", listName: "malware", id: "M-1", url: "https://example.com/m", reason: "Steals tokens" }] }
+      })
+    });
+    expect(findings).toMatchObject([
+      { id: "composer.filter.evil/pkg.M-1", severity: "critical", status: "open", description: "Steals tokens" }
+    ]);
+  });
+
+  it("does not report a clean result when Composer failed the audit for an unknown reason", async () => {
+    const cwd = await tempProject({ "composer.json": "{}" });
+    const findings = await new ComposerAuditScanner().scan({
+      cwd,
+      config: loadConfig({ cwd }),
+      toolRunner: runnerReturning(1, { advisories: [], abandoned: [] })
+    });
+    expect(findings).toMatchObject([{ status: "skipped", category: "tooling" }]);
+  });
+
+  it.each([0, 1])("reports unreachable repositories as incomplete (exit code %i)", async (exitCode) => {
+    const cwd = await tempProject({ "composer.json": "{}" });
+    const findings = await new ComposerAuditScanner().scan({
+      cwd,
+      config: loadConfig({ cwd }),
+      toolRunner: runnerReturning(exitCode, {
+        ...auditJson,
+        abandoned: [],
+        "unreachable-repositories": ["https://repo.example.com could not be loaded"]
+      })
+    });
+    expect(findings).toMatchObject([
+      {
+        id: "tooling.composer.audit.unreachable",
+        status: "skipped",
+        description: expect.stringContaining("Repositories that could not be reached: 1.")
+      },
+      { id: "composer.audit.symfony/http-foundation.PKSA-1234", status: "open" }
+    ]);
   });
 });

@@ -1,4 +1,4 @@
-import { mkdirSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, writeFileSync } from "node:fs";
 import { mkdtemp } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
@@ -112,5 +112,55 @@ describe("SecretScanner — details", () => {
         overrides: { secrets: { patterns: [{ id: "bad", label: "Bad", regex: "(", severity: "low" }] } }
       })
     ).toThrow();
+  });
+});
+
+describe("SecretScanner — default patterns", () => {
+  const patternsIn = async (text: string) =>
+    (await scanProject({ "f.txt": text })).map((f) => f.metadata?.pattern);
+
+  it.each([
+    ["github-token", `github_pat_${"A1".repeat(41)}`],
+    ["private-key", "-----BEGIN PGP PRIVATE KEY BLOCK-----"],
+    ["generic-secret-assignment", '{"password": "s3cr3t-value-12345"}'],
+    ["generic-secret-assignment", "'api_key' => 's3cr3t-value-12345'"],
+    ["generic-secret-assignment", 'token: "prefix-${{ matrix.x }}-s3cr3t"'],
+    ["generic-secret-assignment", "'password' => 'correct horse battery staple'"],
+    ["generic-secret-assignment", 'password = "Correct horse 9attery staple"'],
+    ["generic-secret-assignment", '{"secret": "AbcdefGhijklMnopqr"}'],
+    ["generic-secret-assignment", "'password' => 'Password 12345678'"],
+    ["generic-secret-assignment", "'password' => 'Admin 1234567890'"],
+    ["generic-secret-assignment", "'password' => 'Correct horse battery staple'"],
+    ["generic-secret-assignment", "'password' => 'Correct horse battery staple.'"],
+    ["generic-secret-assignment", "'password' => 'The password is 1234567890.'"],
+    ["generic-secret-assignment", "password = 'ABCD EFGH IJKL MNOP'"]
+  ])("detects %s in %s", async (pattern, text) => {
+    expect(await patternsIn(text)).toEqual([pattern]);
+  });
+
+  it.each([
+    'token: "${{ secrets.GITHUB_TOKEN }}"',
+    '{"token": "", "description": "a longer value"}',
+    "'password' => 'The provided password is incorrect.'",
+    "'password' => 'The :attribute must be at least 8 characters.'",
+    '{"password": "Forgot password?"}',
+    "'password' => 'Le mot de passe donné est incorrect.'",
+    "'password' => 'パスワードが正しくありません。'"
+  ])(
+    "does not flag %s",
+    async (text) => {
+      expect(await patternsIn(text)).toEqual([]);
+    }
+  );
+
+  it.skipIf(process.getuid?.() === 0)("reports a file it could not read as an incomplete check", async () => {
+    const cwd = await tempProject({ "a.txt": awsKey });
+    chmodSync(join(cwd, "a.txt"), 0o000);
+    const findings = await new SecretScanner().scan({
+      cwd,
+      config: loadConfig({ cwd }),
+      toolRunner: runnerReturning(0)
+    });
+    expect(findings).toMatchObject([{ id: "tooling.secret-scanner.unreadable.a.txt", status: "skipped" }]);
   });
 });

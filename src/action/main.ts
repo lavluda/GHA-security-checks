@@ -18,13 +18,14 @@ async function main(): Promise<void> {
     overrides: {
       mode,
       ...(requireCompleteScan === undefined ? {} : { failOnIncomplete: requireCompleteScan.toLowerCase() === "true" }),
+      // Inputs left unset are undefined, so the config file (then the built-in default) decides.
       outputs: {
-        json: outputInput("json-report", "security-results.json", args),
-        markdown: outputInput("markdown-report", "security-summary.md", args),
-        sarif: outputInput("sarif-report", "security-results.sarif", args),
-        prComment: booleanInput("comment", true, args),
-        githubSummary: booleanInput("summary", true, args),
-        annotations: booleanInput("annotations", true, args)
+        json: outputInput("json-report", args),
+        markdown: outputInput("markdown-report", args),
+        sarif: outputInput("sarif-report", args),
+        prComment: booleanInput("comment", args),
+        githubSummary: booleanInput("summary", args),
+        annotations: booleanInput("annotations", args)
       }
     }
   });
@@ -68,26 +69,17 @@ function input(name: string, args: Record<string, string | undefined> = {}): str
 
 function booleanInput(
   name: string,
-  fallback: boolean,
   args: Record<string, string | undefined> = {}
-): boolean {
+): boolean | undefined {
   const value = input(name, args);
-  if (value === undefined) {
-    return fallback;
-  }
-  return value.toLowerCase() === "true";
+  return value === undefined ? undefined : value.toLowerCase() === "true";
 }
 
 function outputInput(
   name: string,
-  fallback: string,
   args: Record<string, string | undefined> = {}
-): string | false {
-  const enabledInput = input(`${name}-enabled`, args);
-  if (enabledInput?.toLowerCase() === "false") {
-    return false;
-  }
-  return input(name, args) ?? fallback;
+): string | false | undefined {
+  return booleanInput(`${name}-enabled`, args) === false ? false : input(name, args);
 }
 
 function parseArgs(argv: string[]): Record<string, string | undefined> {

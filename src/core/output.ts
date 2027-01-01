@@ -1,6 +1,7 @@
 import { mkdirSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import type { SecurityCheckConfig } from "./config.js";
+import { isOutside, resolveInside } from "./filesystem.js";
 import type { ScanResult } from "./finding.js";
 import { writeJsonReport } from "../reporters/json.js";
 import { writeMarkdownReport } from "../reporters/markdown.js";
@@ -44,7 +45,9 @@ export function writeConfiguredReports(
 }
 
 function outputPath(cwd: string, value: boolean | string, fallback: string): string {
-  return resolve(cwd, typeof value === "string" ? value : fallback);
+  const path = resolve(cwd, typeof value === "string" ? value : fallback);
+  // loadConfig rejects outside paths from the config file, so this one comes from a workflow input or CLI option.
+  return isOutside(resolve(cwd), path) ? path : resolveInside(cwd, path);
 }
 
 function ensureParent(path: string): void {

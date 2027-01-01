@@ -7,6 +7,45 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- `fail-on-incomplete` action input. The entry point already read it, but no action manifest declared it.
+- The workflow scanner checks the steps of composite actions (`action.yml` / `action.yaml`) anywhere in the repository.
+- `composer audit` findings for packages on a Composer filter list, such as known malware.
+- The PR comment lists checks that did not run.
+
+### Changed
+- `mode`, report and output inputs that are not set no longer override the config file. A workflow that relied on a config file with a failing `mode` being ignored can now fail.
+- A `--config` path or `config` input that does not exist is now an error instead of a silent fallback to the defaults.
+
+### Security
+- Composer runs with `--no-plugins` and `--no-scripts`. The scanned repository could otherwise run its own code through `composer.json` scripts or a committed plugin. Private repositories that need a Composer plugin to authenticate are now reported as a check that did not run.
+- npm checks ignore the scanned repository's `.npmrc`, including one in a parent workspace root. Registry, proxy and credential settings now come only from the workflow: environment variables (`NPM_CONFIG_*`, `NODE_AUTH_TOKEN`, `NPM_TOKEN`) or the runner's user-level npm config. See "Private registries" in the README.
+- npm, Composer, OSV-Scanner and git receive only the environment variables they need. Workflow tokens and other secrets are no longer passed to them.
+- Composer runs without the workflow's credentials, global Composer config and tokens from git config, because the scanned `composer.json` decides where requests go. Private Composer repositories are reported as incomplete unless the workflow sets `GHA_SECURITY_CHECKS_COMPOSER_CREDENTIALS: true`. See "Private registries" in the README.
+- Tools are never taken from the scanned repository: `PATH` entries inside it, relative entries and `node_modules/.bin` of parent directories are ignored. A workflow that installs `composer`, `npm` or `osv-scanner` inside the checkout must install it elsewhere.
+- When npm or npx starts the CLI, lowercase `npm_config_*` variables are ignored because they can come from the project. `NPM_CONFIG_*` still works.
+- `githubActions.workflowDir` in the config file must stay inside the scanned directory, also through symlinks.
+- Composer ignores an `auth.json` in the scanned directory unless the workflow sets the opt-in above.
+- npm and Composer checks do not run, and are reported as incomplete, when a manifest, lockfile or directory in the project is a symlink that leads outside the repository or nowhere.
+- Findings, reports and logs no longer contain the output of a failed tool or the text of a YAML error, because both can quote file contents. They show the exit code, a known error code, and the command to run locally.
+- A config file that is a symlink to a file outside the scanned directory is an error, unless the `config` input or `--config` names it.
+- Git commands do not use a bare repository committed inside the scanned code, and never use the `ext` transport. Diff mode then falls back to a full scan.
+- Report paths in the config file, and the baseline path that `baseline update` writes to, must stay inside the scanned directory and outside `.git`, also through symlinks. Set an action input or CLI option to write a report elsewhere.
+
+### Fixed
+- Workflow scanner: untrusted expressions are found when written with index syntax (`github.event['issue']['title']`, `commits[0]`), inside `format()` with braces, through wildcards, or through `toJSON(github.event)`; `workflow_run.display_title` is covered.
+- Workflow scanner: an empty job or step no longer discards every workflow finding, and many unclosed `${{` no longer take quadratic time.
+- Secret scanner: detects fine-grained GitHub tokens (`github_pat_`), PGP private key blocks, and secrets under quoted keys (JSON, PHP arrays). `"${{ secrets.NAME }}"` is no longer flagged. Unreadable files are reported.
+- Diff mode: files with non-ASCII names, and any file when `cwd` is a subdirectory, were skipped. `npm-shrinkwrap.json` and `requirements-*.txt` style names now trigger dependency scans.
+- `composer audit` failures without a recognised reason are reported as incomplete instead of clean.
+- `composer audit` reports repositories it could not reach, and `npm audit` reports a reply without audit totals, as incomplete instead of clean.
+- Secret scanner: full sentences such as `'password' => 'The provided password is incorrect.'` are no longer flagged.
+- OSV-Scanner: a dependency file that cannot be read is reported as incomplete, also when it is the only one.
+- Symbolic links that are not followed are reported as incomplete: dependency files for OSV-Scanner, unless it read the target in the same scan, and workflow or action files.
+- `npm audit` with a `package-lock.json` or `npm-shrinkwrap.json` that is not a lockfile is reported as incomplete instead of clean.
+- `composer outdated` results are read when `composer.lock` exists. They were reported as incomplete.
+- The first PR comment no longer lists every finding twice.
+
 ## [0.7.0] - 2026-12-25
 
 ### Changed
