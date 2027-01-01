@@ -10,6 +10,7 @@ import { ScannerEngine } from "../src/core/scanner-engine.js";
 import { OsvScanner } from "../src/scanners/osv/osv-scanner.js";
 import { WorkflowHardeningScanner } from "../src/scanners/github-actions/workflow-hardening.js";
 import type { Scanner } from "../src/core/scanner.js";
+import { runSecurityCheck } from "../src/index.js";
 import { createSummary } from "../src/core/finding.js";
 import { writeConfiguredReports } from "../src/core/output.js";
 import { ChildProcessToolRunner } from "../src/integrations/tool-runner.js";
@@ -329,14 +330,15 @@ describe("Composer credentials", () => {
   it("stay out of the environment by default", async () => {
     vi.stubEnv("COMPOSER_AUTH", dummyToken);
     vi.stubEnv("COMPOSER_TOKEN", dummyToken);
-    const tools = await tempProject({ composer: "#!/bin/sh\nenv >&2\n" });
+    const tools = await tempProject({ composer: '#!/bin/sh\nenv > "$0.env"\n' });
     chmodSync(join(tools, "composer"), 0o755);
     const cwd = await tempProject({ "composer.json": "{}" });
     const config = loadConfig({ cwd, overrides: { tools: { composer: join(tools, "composer") } } });
-    const [finding] = await new ComposerAuditScanner().scan({ cwd, config, toolRunner: new ChildProcessToolRunner() });
-    expect(finding?.description).toContain("COMPOSER_HOME=");
-    expect(finding?.description).not.toContain(dummyToken);
-    expect(finding?.description).not.toContain(`HOME=${process.env.HOME}\n`);
+    await new ComposerAuditScanner().scan({ cwd, config, toolRunner: new ChildProcessToolRunner() });
+    const seen = readFileSync(join(tools, "composer.env"), "utf8");
+    expect(seen).toContain("COMPOSER_HOME=");
+    expect(seen).not.toContain(dummyToken);
+    expect(seen).not.toContain(`HOME=${process.env.HOME}\n`);
   });
 });
 
@@ -374,12 +376,14 @@ describe("tools and npm settings", () => {
   it("ignores npm settings that npm exported from the project", async () => {
     vi.stubEnv("npm_config_registry", "http://project.example.test");
     vi.stubEnv("NPM_CONFIG_USERCONFIG", "/owner/npmrc");
-    const tools = await tempProject({ npm: "#!/bin/sh\nenv >&2\n" });
+    const tools = await tempProject({ npm: '#!/bin/sh\nenv > "$0.env"\n' });
     chmodSync(join(tools, "npm"), 0o755);
     const cwd = await tempProject({ "package.json": "{}" });
     const config = loadConfig({ cwd, overrides: { tools: { npm: join(tools, "npm") } } });
-    const seen = async () =>
-      (await new NpmAuditScanner().scan({ cwd, config, toolRunner: new ChildProcessToolRunner() }))[0]?.description;
+    const seen = async () => {
+      await new NpmAuditScanner().scan({ cwd, config, toolRunner: new ChildProcessToolRunner() });
+      return readFileSync(join(tools, "npm.env"), "utf8");
+    };
 
     vi.stubEnv("npm_execpath", "/usr/lib/npm-cli.js");
     expect(await seen()).not.toContain("project.example.test");
@@ -580,5 +584,107 @@ describe("links that stay inside the repository", () => {
     expect(toolRunner.calls[0]?.args).toContain("--all-packages");
     expect(findings).toMatchObject([{ id: "tooling.osv-scanner.linked-files", status: "skipped" }]);
     expect(findings[0]?.description.split("\n").sort()).toEqual(["a/Cargo.lock", "a/go.mod", "a/poetry.lock", "a/uv.lock"]);
+  });
+});
+
+describe("tool output that can quote files", () => {
+  const marker = "MARKER-quoted-file-content";
+  const npmError = JSON.stringify({ error: { code: "EJSONPARSE", summary: marker, detail: marker } });
+  const unreachable = JSON.stringify({ advisories: {}, "unreachable-repositories": [marker] });
+  const project = {
+    "package.json": "{}",
+    "package-lock.json": "{}",
+    "node_modules/keep": "",
+    "composer.json": "{}",
+    "composer.lock": "{}",
+    "Cargo.lock": ""
+  };
+
+  it.each([
+    ["npm", npmError, 1, ["tooling.npm.audit.error", "tooling.npm.outdated.parse-failed"]],
+    ["npm", marker, 1, ["tooling.npm.audit.parse-failed", "tooling.npm.outdated.parse-failed"]],
+    ["npm", JSON.stringify({ error: { code: marker } }), 1, ["tooling.npm.audit.error", "tooling.npm.outdated.parse-failed"]],
+    ["composer", marker, 1, ["tooling.composer.audit.parse-failed", "tooling.composer.outdated.parse-failed"]],
+    ["composer", unreachable, 1, ["tooling.composer.audit.unreachable"]],
+    ["osv-scanner", marker, 1, ["tooling.osv-scanner.parse-failed"]],
+    ["osv-scanner", `Error during extraction: ${marker}`, 128, ["tooling.osv-scanner.extraction-failed"]],
+    ["git", marker, 1, []]
+  ])("from %s (%s) is in no report and no log", async (tool, output, exitCode, ids) => {
+    const tools = await tempProject({ output, [tool]: `#!/bin/sh\n/bin/cat "$0.out"\n/bin/cat "$0.out" >&2\nexit ${exitCode}\n` });
+    writeFileSync(join(tools, `${tool}.out`), output);
+    chmodSync(join(tools, tool), 0o755);
+    vi.stubEnv("PATH", tools);
+    vi.stubEnv("GITHUB_BASE_REF", "main");
+    const log: unknown[] = [];
+    for (const name of ["log", "info", "warn", "error"] as const) {
+      vi.spyOn(console, name).mockImplementation((...values: unknown[]) => void log.push(...values));
+    }
+    for (const stream of [process.stdout, process.stderr]) {
+      vi.spyOn(stream, "write").mockImplementation((value: unknown) => log.push(String(value)) > 0);
+    }
+
+    const cwd = await tempProject(project);
+    const { result, reports } = await runSecurityCheck({ cwd, overrides: { mode: tool === "git" ? "diff" : "audit" } });
+    vi.restoreAllMocks();
+
+    expect(result.findings.map((finding) => finding.id)).toEqual(expect.arrayContaining(ids));
+    const texts = Object.values(reports).map((path) => readFileSync(path as string, "utf8"));
+    expect(texts).toHaveLength(3);
+    expect([...texts, JSON.stringify(result), log.join("\n")].filter((text) => text.includes(marker))).toEqual([]);
+    if (output === npmError) {
+      expect(result.findings.find((f) => f.id === "tooling.npm.audit.error")?.description).toBe(
+        "npm audit ended with exit code 1 and error EJSONPARSE. Its output is not shown because it can quote file contents. " +
+          "To see the details, run this in the scanned directory: npm audit --json"
+      );
+    }
+  });
+
+  it("from a YAML parser is in no error, finding or warning", async () => {
+    const warning = vi.spyOn(process, "emitWarning").mockImplementation(() => undefined);
+    const yaml = `a: "${marker}\n`;
+    const cwd = await tempProject({ "gha-security-checks.yml": yaml, ".github/workflows/ci.yml": yaml });
+    let message = "";
+    try {
+      loadConfig({ cwd });
+    } catch (error) {
+      message = String(error);
+    }
+    expect(message).toContain("Invalid YAML (");
+    writeFileSync(join(cwd, "gha-security-checks.yml"), `mode: !${marker} audit\n`);
+    writeFileSync(join(cwd, ".github/workflows/tag.yml"), `on: !${marker} push\n`);
+    const findings = await new WorkflowHardeningScanner().scan({
+      cwd,
+      config: loadConfig({ cwd }),
+      toolRunner: runnerReturning(0)
+    });
+    expect(findings.some((finding) => finding.id.startsWith("tooling.workflow.parse-failed"))).toBe(true);
+    expect(message + JSON.stringify(findings) + JSON.stringify(warning.mock.calls.map(String))).not.toContain(marker);
+  });
+});
+
+describe("links in installed and linked folders", () => {
+  const npmRuns = async (cwd: string) => {
+    const toolRunner = runnerReturning(0, { vulnerabilities: {}, metadata: { vulnerabilities: {} }, advisories: {} });
+    await new ScannerEngine([new NpmAuditScanner(), new ComposerAuditScanner()]).run({ cwd, config: loadConfig({ cwd }), toolRunner });
+    return toolRunner.calls.length;
+  };
+  const files = { "p/b/package.json": "{}", "p/b/composer.json": "{}", "p/b/vendor/x/keep": "", "p/b/node_modules/.store/y/package.json": "{}", "p/a/keep": "" };
+
+  it("do not stop npm and Composer when they stay inside the repository", async () => {
+    const root = await tempProject(files);
+    mkdirSync(join(root, ".git"));
+    symlinkSync(".store/y", join(root, "p/b/node_modules/y"));
+    symlinkSync("../../../a", join(root, "p/b/vendor/x/a"));
+    symlinkSync("../b", join(root, "p/a/back"));
+    expect(await npmRuns(join(root, "p/b"))).toBe(2);
+  });
+
+  it.each(["p/b/vendor/x/package.json", "p/b/node_modules/package.json", "p/a/package.json"])("are refused at %s when they lead outside", async (link) => {
+    const outside = await tempProject({ "file.json": "{}" });
+    const root = await tempProject(files);
+    mkdirSync(join(root, ".git"));
+    symlinkSync("../a", join(root, "p/b/lib"));
+    symlinkSync(join(outside, "file.json"), join(root, link));
+    expect(await npmRuns(join(root, "p/b"))).toBe(1);
   });
 });

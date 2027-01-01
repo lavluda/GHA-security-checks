@@ -70,7 +70,7 @@ export function listSuppressions(cwd: string, configPath?: string): SuppressionE
   if (!existsSync(filePath)) return [];
 
   try {
-    const parsed = YAML.parse(readFileSync(filePath, "utf8")) as {
+    const parsed = YAML.parse(readFileSync(filePath, "utf8"), { logLevel: "error" }) as {
       suppressions?: SuppressionEntry[];
     };
     return Array.isArray(parsed?.suppressions) ? parsed.suppressions : [];

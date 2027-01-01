@@ -32,10 +32,18 @@ export function repositoryRoot(directory: string): string {
  */
 export function assertLinksInside(root: string, manifests: string[]): void {
   const repository = repositoryRoot(root);
-  for (const link of listFiles({ root, exclude: [".git", "node_modules", "vendor"], links: true })) {
-    const directory = statSync(join(root, link), { throwIfNoEntry: false })?.isDirectory();
-    if (directory || manifests.includes(basename(link))) {
-      resolveInside(repository, join(realpathSync(root), link));
+  const directories = [realpathSync(root)];
+  for (const directory of directories) {
+    for (const link of listFiles({ root: directory, exclude: [".git"], links: true })) {
+      const path = join(directory, link);
+      const isDirectory = statSync(path, { throwIfNoEntry: false })?.isDirectory();
+      if (isDirectory || manifests.includes(basename(link))) {
+        resolveInside(repository, path);
+      }
+      // A linked directory elsewhere in the repository can hold links of its own.
+      if (isDirectory && directories.every((checked) => isOutside(checked, realpathSync(path)))) {
+        directories.push(realpathSync(path));
+      }
     }
   }
 }

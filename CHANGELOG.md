@@ -27,6 +27,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `githubActions.workflowDir` in the config file must stay inside the scanned directory, also through symlinks.
 - Composer ignores an `auth.json` in the scanned directory unless the workflow sets the opt-in above.
 - npm and Composer checks do not run, and are reported as incomplete, when a manifest, lockfile or directory in the project is a symlink that leads outside the repository or nowhere.
+- Findings, reports and logs no longer contain the output of a failed tool or the text of a YAML error, because both can quote file contents. They show the exit code, a known error code, and the command to run locally.
 - A config file that is a symlink to a file outside the scanned directory is an error, unless the `config` input or `--config` names it.
 - Git commands do not use a bare repository committed inside the scanned code, and never use the `ext` transport. Diff mode then falls back to a full scan.
 - Report paths in the config file, and the baseline path that `baseline update` writes to, must stay inside the scanned directory and outside `.git`, also through symlinks. Set an action input or CLI option to write a report elsewhere.

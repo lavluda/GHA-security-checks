@@ -140,7 +140,7 @@ describe("Node npm scanners — robustness", () => {
     };
     const findings = await new NpmAuditScanner().scan({ cwd, config: loadConfig({ cwd }), toolRunner });
     expect(findings[0]).toMatchObject({ id: "tooling.npm.audit.error", status: "skipped" });
-    expect(findings[0]?.description).toContain("lockfile");
+    expect(findings[0]?.description).toContain("error ENOLOCK");
   });
 
   it("keeps every advisory and reports the highest severity for a package", async () => {

@@ -4,7 +4,7 @@ import { basename, isAbsolute, join, relative, resolve } from "node:path";
 import type { Finding } from "../../core/finding.js";
 import { parseJson } from "../../core/json.js";
 import type { Scanner, ScannerContext } from "../../core/scanner.js";
-import { skippedToolFinding, toolUnavailableFinding, unparsableOutputFinding } from "../../core/tooling.js";
+import { skippedToolFinding, toolFailureText, toolUnavailableFinding, unparsableOutputFinding } from "../../core/tooling.js";
 
 interface OsvPackage {
   name?: string;
@@ -139,7 +139,7 @@ export class OsvScanner implements Scanner {
           this.name,
           "tooling.osv-scanner.extraction-failed",
           "OSV-Scanner could not read every dependency file",
-          unreadable.join("\n")
+          `Files that could not be read: ${unreadable.length}. ${toolFailureText("OSV-Scanner", result)}`
         )
       );
     }

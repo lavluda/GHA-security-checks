@@ -6,6 +6,7 @@ import { parseJson } from "../../core/json.js";
 import type { Scanner, ScannerContext } from "../../core/scanner.js";
 import {
   skippedToolFinding,
+  toolFailureText,
   toolUnavailableFinding,
   unparsableOutputFinding
 } from "../../core/tooling.js";
@@ -24,7 +25,7 @@ interface NpmAuditVulnerability {
 interface NpmAuditJson {
   vulnerabilities?: Record<string, NpmAuditVulnerability>;
   metadata?: { vulnerabilities?: Record<string, number> };
-  error?: { code?: string; summary?: string; detail?: string };
+  error?: { code?: string };
 }
 
 interface NpmAdvisory {
@@ -72,7 +73,7 @@ export class NpmAuditScanner implements Scanner {
           this.name,
           "tooling.npm.audit.error",
           "npm audit could not run",
-          parsed.error.summary ?? parsed.error.detail ?? parsed.error.code ?? "npm audit reported an error."
+          toolFailureText("npm audit", result, parsed.error.code)
         )
       ];
     }

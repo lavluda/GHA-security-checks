@@ -2,7 +2,7 @@ import { hasFile } from "../../core/filesystem.js";
 import type { Finding } from "../../core/finding.js";
 import { parseJson } from "../../core/json.js";
 import type { Scanner, ScannerContext } from "../../core/scanner.js";
-import { skippedToolFinding, toolUnavailableFinding, unparsableOutputFinding } from "../../core/tooling.js";
+import { skippedToolFinding, toolFailureText, toolUnavailableFinding, unparsableOutputFinding } from "../../core/tooling.js";
 import { runComposer } from "./run-composer.js";
 
 interface ComposerAuditAdvisory {
@@ -94,7 +94,7 @@ export class ComposerAuditScanner implements Scanner {
           this.name,
           "tooling.composer.audit.unreachable",
           "Composer audit could not reach every repository",
-          unreachable.join("\n")
+          `Repositories that could not be reached: ${unreachable.length}. ${toolFailureText("Composer audit", result)}`
         )
       );
     }

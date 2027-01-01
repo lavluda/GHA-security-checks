@@ -3,6 +3,7 @@ import { resolve } from "node:path";
 import YAML from "yaml";
 import { z } from "zod";
 import { resolveInside } from "./filesystem.js";
+import { yamlErrorText } from "./tooling.js";
 import { severityRank, type FindingCategory, type FindingSeverity } from "./finding.js";
 
 export const configFileCandidates = [
@@ -284,8 +285,14 @@ function readConfigFile(cwd: string, configPath?: string): Record<string, unknow
       resolveInside(cwd, path);
     }
     const raw = readFileSync(path, "utf8");
-    const parsed = YAML.parse(raw);
-    return typeof parsed === "object" && parsed !== null ? parsed : {};
+    let parsed: unknown;
+    try {
+      // Warnings would go to the log and quote the file, like the error message does.
+      parsed = YAML.parse(raw, { logLevel: "error" });
+    } catch (error) {
+      throw new Error(`Config file could not be read: ${path}. ${yamlErrorText(error)}`);
+    }
+    return objectValue(parsed);
   }
 
   // Falling back to the defaults here would silently drop the policy the user asked for.

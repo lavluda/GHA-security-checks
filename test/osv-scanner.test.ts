@@ -114,7 +114,7 @@ describe("OsvScanner", () => {
     expect((await run(124))[0]).toMatchObject({ id: "tooling.osv-scanner.timeout", status: "skipped" });
     expect((await run(1, "not json"))[0]).toMatchObject({
       id: "tooling.osv-scanner.parse-failed",
-      description: "stderr text"
+      description: expect.stringContaining("OSV-Scanner ended with exit code")
     });
     expect((await run(2, { results: [] }))[0]?.status).toBe("skipped");
     expect((await run(0, {}))[0]?.status).toBe("skipped");
@@ -167,7 +167,7 @@ describe("OsvScanner", () => {
       const cwd = await tempProject();
       const toolRunner = runnerReturning(128, "", `${error}\nNo package sources found, --help for usage information.`);
       expect(await new OsvScanner().scan({ cwd, config: loadConfig({ cwd }), toolRunner })).toMatchObject([
-        { id: "tooling.osv-scanner.extraction-failed", status: "skipped", description: error }
+        { id: "tooling.osv-scanner.extraction-failed", status: "skipped", description: expect.stringContaining("Files that could not be read: 1.") }
       ]);
     });
 

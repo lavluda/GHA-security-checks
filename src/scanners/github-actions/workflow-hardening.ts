@@ -4,7 +4,7 @@ import YAML from "yaml";
 import { isOutside, listActionFiles, listFiles, listWorkflowFiles } from "../../core/filesystem.js";
 import type { Finding } from "../../core/finding.js";
 import type { Scanner, ScannerContext } from "../../core/scanner.js";
-import { skippedToolFinding } from "../../core/tooling.js";
+import { skippedToolFinding, yamlErrorText } from "../../core/tooling.js";
 
 interface WorkflowJob {
   permissions?: unknown;
@@ -99,12 +99,12 @@ export class WorkflowHardeningScanner implements Scanner {
     for (const file of files) {
       let workflow: WorkflowDocument | null;
       try {
-        workflow = YAML.parse(readFileSync(join(context.cwd, file), "utf8")) as WorkflowDocument | null;
+        workflow = YAML.parse(readFileSync(join(context.cwd, file), "utf8"), { logLevel: "error" }) as WorkflowDocument | null;
       } catch (error) {
         findings.push({
           id: `tooling.workflow.parse-failed.${file}`,
           title: `${workflowFiles.has(file) ? "Workflow" : "Action"} could not be parsed: ${file}`,
-          description: error instanceof Error ? error.message.split("\n")[0] ?? "Invalid YAML." : "Invalid YAML.",
+          description: yamlErrorText(error),
           category: "tooling",
           severity: "info",
           scanner: this.name,

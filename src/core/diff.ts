@@ -31,7 +31,7 @@ function resolveBase(cwd: string): string {
   const baseRef = env.GITHUB_BASE_REF;
   if (baseRef) {
     if (!isSafeRefName(baseRef)) {
-      throw new Error(`Unsafe base ref: ${baseRef}`);
+      throw new Error("Unsafe base ref");
     }
     const remoteRef = `origin/${baseRef}`;
     if (!refExists(cwd, remoteRef)) {
@@ -50,6 +50,12 @@ function resolveBase(cwd: string): string {
 
   // Local dev — find the common ancestor with origin/main
   return git(cwd, ["merge-base", "HEAD", "origin/main"]).trim();
+}
+
+/** Describes a failure without git's own message. */
+function gitFailure(error: unknown): string {
+  const { status } = error as { status?: number | null };
+  return typeof status === "number" ? `git ended with exit code ${status}` : "git could not run or the base ref is not valid";
 }
 
 /**
@@ -74,7 +80,7 @@ export function getChangedFiles(cwd: string): Set<string> | undefined {
   } catch (error) {
     console.warn(
       `gha-security-checks: could not determine changed files (${
-        error instanceof Error ? error.message.split("\n")[0] : String(error)
+        gitFailure(error)
       }); falling back to a full scan.`
     );
     return undefined;

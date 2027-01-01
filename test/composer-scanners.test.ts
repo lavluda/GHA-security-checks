@@ -60,7 +60,7 @@ describe("ComposerAuditScanner", () => {
     });
     expect(garbled[0]).toMatchObject({
       id: "tooling.composer.audit.parse-failed",
-      description: "composer exploded"
+      description: expect.stringContaining("Composer audit ended with exit code 1.")
     });
   });
 });
@@ -147,17 +147,6 @@ describe("Composer scanners — untrusted repositories and unknown failures", ()
     expect(findings).toMatchObject([{ status: "skipped", category: "tooling" }]);
   });
 
-  it("does not quote a file that Composer could not parse", async () => {
-    const cwd = await tempProject({ "composer.json": "{}" });
-    const stderr = '"/other/composer.json" does not contain valid JSON\nParse error on line 1:\nquoted-content...\n^';
-    const [finding] = await new ComposerAuditScanner().scan({
-      cwd,
-      config: loadConfig({ cwd }),
-      toolRunner: runnerReturning(1, "", stderr)
-    });
-    expect(finding?.description).toBe('"/other/composer.json" does not contain valid JSON');
-  });
-
   it.each([0, 1])("reports unreachable repositories as incomplete (exit code %i)", async (exitCode) => {
     const cwd = await tempProject({ "composer.json": "{}" });
     const findings = await new ComposerAuditScanner().scan({
@@ -173,7 +162,7 @@ describe("Composer scanners — untrusted repositories and unknown failures", ()
       {
         id: "tooling.composer.audit.unreachable",
         status: "skipped",
-        description: "https://repo.example.com could not be loaded"
+        description: expect.stringContaining("Repositories that could not be reached: 1.")
       },
       { id: "composer.audit.symfony/http-foundation.PKSA-1234", status: "open" }
     ]);
