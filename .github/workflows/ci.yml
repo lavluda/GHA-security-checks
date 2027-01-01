@@ -95,6 +95,8 @@ jobs:
             --volume "$GITHUB_WORKSPACE:/github/workspace:ro" \
             --volume "$GITHUB_STEP_SUMMARY:/github/step-summary" \
             --env GITHUB_STEP_SUMMARY=/github/step-summary \
+            --volume "$GITHUB_OUTPUT:/github/output" \
+            --env GITHUB_OUTPUT=/github/output \
             gha-security-checks:smoke \
             --cwd /github/workspace --mode fail-on-high --comment false \
             --fail-on-incomplete true \
