@@ -83,6 +83,21 @@ describe("OsvScanner", () => {
     ).toBe("medium");
   });
 
+  it.each([
+    ["id", { id: "MAL-2025-47141", aliases: [] }],
+    ["alias", { id: "GHSA-aaaa-bbbb-cccc", aliases: ["MAL-2025-47141"] }]
+  ])("rates known malware as critical (MAL- %s)", async (_where, ids) => {
+    const cwd = await tempProject();
+    for (const max_severity of ["", "5.0"]) {
+      const output = osvOutput(cwd);
+      const pkg = output.results[0]!.packages[0]!;
+      Object.assign(pkg.vulnerabilities[0]!, ids, { database_specific: {} });
+      pkg.groups = [{ ids: [ids.id], aliases: ids.aliases, max_severity }];
+      const findings = await new OsvScanner().scan({ cwd, config: loadConfig({ cwd }), toolRunner: runnerReturning(1, output) });
+      expect(findings[0]?.severity).toBe("critical");
+    }
+  });
+
   it("de-duplicates the same vulnerability reported from several lockfiles", async () => {
     const cwd = await tempProject();
     const config = loadConfig({ cwd });

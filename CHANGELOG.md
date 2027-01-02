@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Security
+- OSV-Scanner findings for known malware (an id or alias that starts with `MAL-`) are now critical. They were medium, so `fail-on-high` and `fail-on-critical` passed. Jobs that depend on such a package now fail. If your baseline or suppressions contain an `osv.` id with `MAL-` in it, check it again: you may have accepted it as medium.
+
 ## [0.8.0] - 2027-01-01
 
 ### Added
