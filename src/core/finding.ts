@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto";
+
 export type FindingSeverity = "info" | "low" | "medium" | "high" | "critical";
 
 export type FindingCategory =
@@ -57,6 +59,21 @@ export const severityRank: Record<FindingSeverity, number> = {
   high: 3,
   critical: 4
 };
+
+/** Short hash for finding ids: it changes only when the value itself changes. */
+export function fingerprint(value: string): string {
+  return createHash("sha256").update(value).digest("hex").slice(0, 10);
+}
+
+/** Numbers repeated ids (`id`, `id.2`, ...), so accepting one finding does not accept a later copy of it. */
+export function uniqueId(seenIds: Set<string>, baseId: string): string {
+  let id = baseId;
+  for (let n = 2; seenIds.has(id); n += 1) {
+    id = `${baseId}.${n}`;
+  }
+  seenIds.add(id);
+  return id;
+}
 
 export function createSummary(findings: Finding[]): ScanSummary {
   const bySeverity: Record<FindingSeverity, number> = {

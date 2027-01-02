@@ -151,7 +151,7 @@ describe("severity fallbacks", () => {
 
     expect(findings.map((f) => [f.id, f.severity, f.fixedVersion])).toEqual([
       ["npm.audit.bare", "medium", undefined],
-      ["npm.audit.odd", "medium", undefined]
+      [expect.stringMatching(/^npm\.audit\.odd\.[a-f0-9]{10}$/), "medium", undefined]
     ]);
     expect(findings[0]?.title).toBe("Vulnerability in bare");
   });

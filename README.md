@@ -151,6 +151,35 @@ A check that cannot run (missing tool, timeout, unreadable output) is listed und
 
 `npm audit` cannot read the lockfiles of pnpm and Yarn, so set `node.npmAudit: false` in the config file of these projects when incomplete scans fail the job. OSV-Scanner still checks their lockfiles. Composer projects that require only PHP have no packages to check and are reported as incomplete.
 
+### Baselines and suppressions
+
+To accept the current findings, write them to a baseline file and name that file in the config file:
+
+```bash
+gha-security-checks baseline update --file security-baseline.json
+```
+
+```yaml
+baseline: security-baseline.json
+
+suppressions:
+  - id: npm.audit.lodash.GHSA-35jh-r3h4-6jhm
+    reason: Not reachable in this project
+```
+
+An accepted id covers one problem. For example, accepting one advisory for an npm package does not hide the next advisory for it. An accepted script or action reference in a workflow is reported again when it changes, but not when its step moves inside the job.
+
+**Updating from v0.8.0 or earlier:** the ids of some findings changed, and old entries for them no longer match. Accepted findings then show up again and can fail the job.
+
+1. Run a scan with the new version and review the findings that are open again. Some may be problems that the old entry was hiding.
+2. In `suppressions`, replace these ids with the new ones from the JSON report (`security-results.json`):
+   - `npm.audit.<package>`, now `npm.audit.<package>.<advisory>`. The short id remains only for packages that are vulnerable through a dependency.
+   - `workflow.action-unpinned.*` and `workflow.untrusted-expression.*`, which ended with a step number or `job` and now end with a hash.
+   - `composer.filter.<package>.<id>`, now `composer.filter.<package>.<list>.<id>`. Entries without an id of their own ended with the list name and now also have a hash.
+3. If you use a baseline, fix what you do not want to accept, then run `baseline update` again. It accepts every finding that is still open, so do this last.
+
+Suppressions by `category` or `path` without an `id` work as before.
+
 ### Private registries
 
 Since v0.8.0, the npm checks ignore the `.npmrc` in the scanned repository, so a pull request cannot choose where requests go. Configure a private registry in the workflow instead:

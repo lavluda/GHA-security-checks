@@ -1,5 +1,5 @@
 import { hasFile } from "../../core/filesystem.js";
-import type { Finding } from "../../core/finding.js";
+import { fingerprint, type Finding } from "../../core/finding.js";
 import { parseJson } from "../../core/json.js";
 import type { Scanner, ScannerContext } from "../../core/scanner.js";
 import { skippedToolFinding, toolFailureText, toolUnavailableFinding, unparsableOutputFinding } from "../../core/tooling.js";
@@ -103,7 +103,8 @@ export class ComposerAuditScanner implements Scanner {
       for (const entry of entries) {
         const list = entry.listName ?? "filter";
         findings.push({
-          id: `composer.filter.${packageName}.${entry.id ?? list}`,
+          // Lists can use the same ids, and an entry may have none. The list name alone would also cover later entries.
+          id: `composer.filter.${packageName}.${list}.${entry.id ?? fingerprint(JSON.stringify(entry))}`,
           ruleId: `composer.filter.${list}`,
           title: `Composer package on the ${list} list: ${packageName}`,
           description: entry.reason ?? `Composer flagged ${packageName} through its ${list} list.`,

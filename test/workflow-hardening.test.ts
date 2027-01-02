@@ -289,11 +289,11 @@ describe("WorkflowHardeningScanner — composite actions", () => {
         changedFiles
       });
 
-    expect((await scan()).map((f) => f.id).sort()).toEqual([
-      "workflow.action-unpinned..github/actions/x/action.yaml.runs.0",
-      "workflow.action-unpinned.action.yml.runs.0",
-      "workflow.untrusted-expression..github/actions/x/action.yaml.runs.1",
-      "workflow.untrusted-expression.action.yml.runs.1"
+    expect((await scan()).map((f) => f.id.replace(/[a-f0-9]{10}$/, "<hash>")).sort()).toEqual([
+      "workflow.action-unpinned..github/actions/x/action.yaml.runs.<hash>",
+      "workflow.action-unpinned.action.yml.runs.<hash>",
+      "workflow.untrusted-expression..github/actions/x/action.yaml.runs.<hash>",
+      "workflow.untrusted-expression.action.yml.runs.<hash>"
     ]);
     expect((await scan(new Set(["action.yml"]))).every((f) => f.location?.file === "action.yml")).toBe(true);
     expect(await scan(new Set(["README.md"]))).toEqual([]);
