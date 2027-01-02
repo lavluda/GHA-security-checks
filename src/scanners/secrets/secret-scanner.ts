@@ -1,8 +1,7 @@
-import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { listFiles, matchesAnyGlob } from "../../core/filesystem.js";
-import type { Finding } from "../../core/finding.js";
+import { fingerprint, uniqueId, type Finding } from "../../core/finding.js";
 import type { Scanner, ScannerContext } from "../../core/scanner.js";
 import { skippedToolFinding } from "../../core/tooling.js";
 
@@ -38,12 +37,7 @@ export class SecretScanner implements Scanner {
     const findings: Finding[] = [];
     const seenIds = new Set<string>();
     const push = (finding: Finding): void => {
-      let id = finding.id;
-      for (let n = 2; seenIds.has(id); n += 1) {
-        id = `${finding.id}.${n}`;
-      }
-      seenIds.add(id);
-      findings.push({ ...finding, id });
+      findings.push({ ...finding, id: uniqueId(seenIds, finding.id) });
     };
 
     for (const file of files) {
@@ -177,11 +171,6 @@ function lineForIndex(lineStarts: number[], index: number): number {
     }
   }
   return low + 1;
-}
-
-/** Stable across line moves so baselines and suppressions survive unrelated edits. */
-function fingerprint(value: string): string {
-  return createHash("sha256").update(value).digest("hex").slice(0, 10);
 }
 
 function redact(value: string): string {

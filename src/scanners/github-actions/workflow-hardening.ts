@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import YAML from "yaml";
 import { isOutside, listActionFiles, listFiles, listWorkflowFiles } from "../../core/filesystem.js";
-import type { Finding } from "../../core/finding.js";
+import { fingerprint, uniqueId, type Finding } from "../../core/finding.js";
 import type { Scanner, ScannerContext } from "../../core/scanner.js";
 import { skippedToolFinding, yamlErrorText } from "../../core/tooling.js";
 
@@ -225,6 +225,8 @@ function checkPermissions(file: string, workflow: WorkflowDocument): Finding[] {
 
 function checkSteps(file: string, workflow: WorkflowDocument, allowOfficialTags: boolean): Finding[] {
   const findings: Finding[] = [];
+  // Ids name the action or script, not the step number: another step at the same position is another finding.
+  const seenIds = new Set<string>();
 
   // A composite action keeps its steps under `runs`, so treat that as one more job.
   const jobs = jobEntries(workflow);
@@ -236,7 +238,7 @@ function checkSteps(file: string, workflow: WorkflowDocument, allowOfficialTags:
     // Reusable workflows are referenced at job level and carry the same supply-chain risk.
     if (typeof job.uses === "string" && shouldFlagActionRef(job.uses, allowOfficialTags)) {
       findings.push({
-        id: `workflow.action-unpinned.${file}.${jobName}.job`,
+        id: uniqueId(seenIds, `workflow.action-unpinned.${file}.${jobName}.${fingerprint(job.uses)}`),
         ruleId: "workflow.action-unpinned",
         title: `Reusable workflow is not pinned to a full commit SHA: ${job.uses}`,
         description: "Pin reusable workflows to a full commit SHA to reduce supply-chain risk.",
@@ -249,12 +251,12 @@ function checkSteps(file: string, workflow: WorkflowDocument, allowOfficialTags:
     }
 
     const steps = Array.isArray(job.steps) ? (job.steps as unknown[]) : [];
-    for (const [index, rawStep] of steps.entries()) {
+    for (const rawStep of steps) {
       const step = (rawStep ?? {}) as Record<string, unknown>;
       const uses = typeof step.uses === "string" ? step.uses : undefined;
       if (uses && shouldFlagActionRef(uses, allowOfficialTags)) {
         findings.push({
-          id: `workflow.action-unpinned.${file}.${jobName}.${index}`,
+          id: uniqueId(seenIds, `workflow.action-unpinned.${file}.${jobName}.${fingerprint(uses)}`),
           ruleId: "workflow.action-unpinned",
           title: `Action is not pinned to a full commit SHA: ${uses}`,
           description:
@@ -277,7 +279,7 @@ function checkSteps(file: string, workflow: WorkflowDocument, allowOfficialTags:
             : undefined;
       if (script && containsUntrustedGithubExpression(script)) {
         findings.push({
-          id: `workflow.untrusted-expression.${file}.${jobName}.${index}`,
+          id: uniqueId(seenIds, `workflow.untrusted-expression.${file}.${jobName}.${fingerprint(script)}`),
           ruleId: "workflow.untrusted-expression",
           title: "Step references untrusted event data in a script",
           description:

@@ -232,8 +232,13 @@ function normalizeOsvSeverity(
   vulnerability: OsvVulnerability,
   groups: OsvGroup[] = []
 ): Finding["severity"] {
-  // osv-scanner reports a numeric CVSS base score per vulnerability group.
   const knownIds = new Set([vulnerability.id, ...(vulnerability.aliases ?? [])].filter(Boolean));
+  // MAL- records are known malware. They have no score.
+  if ([...knownIds].some((id) => id?.startsWith("MAL-"))) {
+    return "critical";
+  }
+
+  // osv-scanner reports a numeric CVSS base score per vulnerability group.
   const group = groups.find((candidate) =>
     [...(candidate.ids ?? []), ...(candidate.aliases ?? [])].some((id) => knownIds.has(id))
   );

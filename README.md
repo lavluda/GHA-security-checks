@@ -75,7 +75,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Scan dependencies, secrets, and workflows
-        uses: lavluda/GHA-security-checks@v0.8.0
+        uses: lavluda/GHA-security-checks@v0.9.0
         with:
           mode: audit
           comment: false
@@ -108,7 +108,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Generate SARIF
-        uses: lavluda/GHA-security-checks@v0.8.0
+        uses: lavluda/GHA-security-checks@v0.9.0
         with:
           mode: audit
           comment: false
@@ -123,13 +123,13 @@ jobs:
 With `osv-scanner` installed on your PATH, run a local scan and write a Markdown report.
 
 ```bash
-npx --yes gha-security-checks@0.8.0 scan --mode audit --markdown-file security-summary.md
+npx --yes gha-security-checks@0.9.0 scan --mode audit --markdown-file security-summary.md
 ```
 
 Run `npx` or `npm run` like this only in a repository you trust. npm applies the repository's `.npmrc` before this tool starts, and that file can run code. For other repositories, start from a directory outside the checkout and pass `--cwd`:
 
 ```bash
-cd "$(mktemp -d)" && npx --yes gha-security-checks@0.8.0 scan --cwd /path/to/repository
+cd "$(mktemp -d)" && npx --yes gha-security-checks@0.9.0 scan --cwd /path/to/repository
 ```
 
 Use `--mode diff` to scan changes relative to `origin/main`. In a pull request workflow, configure checkout with `fetch-depth: 0` so the action can compare against the base branch.
@@ -150,6 +150,35 @@ Since v0.8.0, an action input that you leave unset takes its value from the conf
 A check that cannot run (missing tool, timeout, unreadable output) is listed under "Checks that did not run" and does not fail the job by default. To fail the job instead, set `failOnIncomplete: true` in the config file, or the `fail-on-incomplete: true` action input in releases after v0.7.0. This applies in every mode, including `audit`.
 
 `npm audit` cannot read the lockfiles of pnpm and Yarn, so set `node.npmAudit: false` in the config file of these projects when incomplete scans fail the job. OSV-Scanner still checks their lockfiles. Composer projects that require only PHP have no packages to check and are reported as incomplete.
+
+### Baselines and suppressions
+
+To accept the current findings, write them to a baseline file and name that file in the config file:
+
+```bash
+gha-security-checks baseline update --file security-baseline.json
+```
+
+```yaml
+baseline: security-baseline.json
+
+suppressions:
+  - id: npm.audit.lodash.GHSA-35jh-r3h4-6jhm
+    reason: Not reachable in this project
+```
+
+An accepted id covers one problem. For example, accepting one advisory for an npm package does not hide the next advisory for it. An accepted script or action reference in a workflow is reported again when it changes, but not when its step moves inside the job.
+
+**Updating from v0.8.0 or earlier:** the ids of some findings changed, and old entries for them no longer match. Accepted findings then show up again and can fail the job.
+
+1. Run a scan with the new version and review the findings that are open again. Some may be problems that the old entry was hiding.
+2. In `suppressions`, replace these ids with the new ones from the JSON report (`security-results.json`):
+   - `npm.audit.<package>`, now `npm.audit.<package>.<advisory>`. The short id remains only for packages that are vulnerable through a dependency.
+   - `workflow.action-unpinned.*` and `workflow.untrusted-expression.*`, which ended with a step number or `job` and now end with a hash.
+   - `composer.filter.<package>.<id>`, now `composer.filter.<package>.<list>.<id>`. Entries without an id of their own ended with the list name and now also have a hash.
+3. If you use a baseline, fix what you do not want to accept, then run `baseline update` again. It accepts every finding that is still open, so do this last.
+
+Suppressions by `category` or `path` without an `id` work as before.
 
 ### Private registries
 

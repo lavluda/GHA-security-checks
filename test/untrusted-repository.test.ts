@@ -102,7 +102,7 @@ describe("npm scanners use the workflow owner's registry only", () => {
 
     expect(repoChoice.requests).toEqual([]);
     expect(findings).toMatchObject([
-      { id: "npm.audit.@acme/lib", severity: "high" },
+      { id: expect.stringMatching(/^npm\.audit\.@acme\/lib\.[a-f0-9]{10}$/), severity: "high" },
       { id: "npm.outdated.@acme/lib", installedVersion: "1.0.0", fixedVersion: "2.0.0" }
     ]);
     expect(ownerChoice.requests.every((r) => r.authorization === "Bearer dummy-registry-token")).toBe(true);

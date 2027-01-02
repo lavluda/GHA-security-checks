@@ -7,6 +7,7 @@ import { loadConfig } from "../src/core/config.js";
 import { NpmAuditScanner } from "../src/scanners/node/npm-audit.js";
 import { NpmOutdatedScanner } from "../src/scanners/node/npm-outdated.js";
 import type { ToolRunner } from "../src/integrations/tool-runner.js";
+import { runnerReturning } from "./helpers.js";
 
 describe("Node npm scanners", () => {
   it("reports npm audit vulnerabilities", async () => {
@@ -28,7 +29,7 @@ describe("Node npm scanners", () => {
                     title: "Command Injection in lodash",
                     severity: "high",
                     range: "<4.17.21",
-                    url: "https://github.com/advisories/GHSA-test"
+                    url: "https://github.com/advisories/GHSA-35jh-r3h4-6jhm"
                   }
                 ],
                 fixAvailable: {
@@ -48,7 +49,7 @@ describe("Node npm scanners", () => {
     const findings = await new NpmAuditScanner().scan({ cwd, config, toolRunner });
 
     expect(findings).toHaveLength(1);
-    expect(findings[0]?.id).toBe("npm.audit.lodash");
+    expect(findings[0]?.id).toBe("npm.audit.lodash.GHSA-35jh-r3h4-6jhm");
     expect(findings[0]?.severity).toBe("high");
     expect(findings[0]?.fixedVersion).toBe("4.17.21");
   });
@@ -143,7 +144,7 @@ describe("Node npm scanners — robustness", () => {
     expect(findings[0]?.description).toContain("error ENOLOCK");
   });
 
-  it("keeps every advisory and reports the highest severity for a package", async () => {
+  it("reports every advisory of a package with its own severity", async () => {
     const cwd = await createNodeProject();
     const toolRunner: ToolRunner = {
       async run(command, args) {
@@ -168,9 +169,37 @@ describe("Node npm scanners — robustness", () => {
         };
       }
     };
-    const [finding] = await new NpmAuditScanner().scan({ cwd, config: loadConfig({ cwd }), toolRunner });
-    expect(finding?.severity).toBe("critical");
-    expect(finding?.references).toEqual(["https://x/a", "https://x/b"]);
-    expect(finding?.description).toContain("Prototype pollution B");
+    const findings = await new NpmAuditScanner().scan({ cwd, config: loadConfig({ cwd }), toolRunner });
+    expect(findings).toMatchObject([
+      { title: "Prototype pollution B", severity: "critical", references: ["https://x/b"] },
+      { title: "Prototype pollution A", severity: "low", references: ["https://x/a"] }
+    ]);
+    expect(new Set(findings.map((f) => f.id)).size).toBe(2);
+    expect(new Set(findings.map((f) => f.ruleId)).size).toBe(2);
+  });
+
+  it("reports an advisory with several affected ranges once, with an id that ignores npm's own number", async () => {
+    const cwd = await createNodeProject();
+    const url = "https://github.com/advisories/GHSA-c2qf-rxjj-qqgw";
+    const scan = (sources: number[]) =>
+      new NpmAuditScanner().scan({
+        cwd,
+        config: loadConfig({ cwd }),
+        toolRunner: runnerReturning(1, {
+          vulnerabilities: {
+            semver: {
+              name: "semver",
+              severity: "high",
+              via: sources.map((source, i) => ({ source, url, title: "ReDoS", severity: "high", range: `<${i + 5}.0.0` }))
+            },
+            dependent: { name: "dependent", severity: "high", via: ["semver"] }
+          }
+        })
+      });
+
+    const findings = await scan([1, 2]);
+    expect(findings.map((f) => f.id)).toEqual(["npm.audit.semver.GHSA-c2qf-rxjj-qqgw", "npm.audit.dependent"]);
+    expect(findings[0]?.description).toContain("<5.0.0 || <6.0.0");
+    expect((await scan([8, 9])).map((f) => f.id)).toEqual(findings.map((f) => f.id));
   });
 });

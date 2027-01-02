@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { hasFile } from "../../core/filesystem.js";
-import { severityRank, type Finding } from "../../core/finding.js";
+import { fingerprint, severityRank, type Finding } from "../../core/finding.js";
 import { parseJson } from "../../core/json.js";
 import type { Scanner, ScannerContext } from "../../core/scanner.js";
 import {
@@ -18,7 +18,7 @@ interface NpmAuditVulnerability {
   title?: string;
   url?: string;
   range?: string;
-  via?: Array<string | { title?: string; url?: string; severity?: string; range?: string }>;
+  via?: Array<string | NpmAdvisory>;
   fixAvailable?: boolean | { name?: string; version?: string; isSemVerMajor?: boolean };
 }
 
@@ -29,6 +29,7 @@ interface NpmAuditJson {
 }
 
 interface NpmAdvisory {
+  source?: number;
   title?: string;
   url?: string;
   severity?: string;
@@ -99,37 +100,34 @@ export class NpmAuditScanner implements Scanner {
       ];
     }
 
-    return Object.entries(parsed.vulnerabilities).map(([packageName, vulnerability]) => {
-      const advisories = advisoriesOf(vulnerability);
-      const advisory = advisories[0];
-      const fixedVersion = fixedVersionFrom(vulnerability.fixAvailable);
-
-      const references = [
-        ...new Set(
-          [...advisories.map((entry) => entry.url), vulnerability.url].filter(
-            (url): url is string => typeof url === "string"
-          )
-        )
-      ];
-
-      return {
-        id: `npm.audit.${packageName}`,
-        ruleId: "npm.audit",
-        title: advisory?.title ?? vulnerability.title ?? `Vulnerability in ${packageName}`,
-        description: buildDescription(packageName, vulnerability, advisories),
-        category: "vulnerability" as const,
-        severity: highestSeverity([vulnerability.severity, ...advisories.map((a) => a.severity)]),
-        scanner: this.name,
-        status: "open" as const,
-        packageName: vulnerability.name ?? packageName,
-        fixedVersion,
-        references: references.length > 0 ? references : undefined,
-        metadata: {
-          range: advisory?.range ?? vulnerability.range,
-          fixAvailable: vulnerability.fixAvailable,
-          advisories: advisories.map((entry) => entry.title).filter(Boolean)
-        }
+    return Object.entries(parsed.vulnerabilities).flatMap(([packageName, vulnerability]) => {
+      const finding = (advisory?: NpmAdvisory, advisoryId?: string): Finding => {
+        const range = advisory?.range ?? vulnerability.range;
+        const url = advisory?.url ?? vulnerability.url;
+        return {
+          id: advisoryId ? `npm.audit.${packageName}.${advisoryId}` : `npm.audit.${packageName}`,
+          ruleId: advisoryId ? `npm.audit.${advisoryId}` : "npm.audit",
+          title: advisory?.title ?? vulnerability.title ?? `Vulnerability in ${packageName}`,
+          description:
+            `npm reported a vulnerability for ${packageName}.` + (range ? ` Affected versions: ${range}.` : ""),
+          category: "vulnerability",
+          severity: normalizeSeverity(advisory?.severity ?? vulnerability.severity),
+          scanner: this.name,
+          status: "open",
+          packageName: vulnerability.name ?? packageName,
+          fixedVersion: fixedVersionFrom(vulnerability.fixAvailable),
+          references: url ? [url] : undefined,
+          metadata: {
+            range,
+            fixAvailable: vulnerability.fixAvailable,
+            advisories: advisory?.title ? [advisory.title] : []
+          }
+        };
       };
+
+      const advisories = advisoriesOf(vulnerability);
+      // Vulnerable only through a dependency: npm reports that dependency and its advisories separately.
+      return advisories.size === 0 ? [finding()] : [...advisories].map(([id, advisory]) => finding(advisory, id));
     });
   }
 }
@@ -146,38 +144,34 @@ function isLockfile(text: string): boolean {
   );
 }
 
-function advisoriesOf(vulnerability: NpmAuditVulnerability): NpmAdvisory[] {
-  return (vulnerability.via ?? []).filter(
-    (entry): entry is NpmAdvisory => typeof entry === "object" && entry !== null
-  );
+/**
+ * Advisories of one package by id. npm lists an advisory once per affected range, so the ranges are joined.
+ * Sorting puts the highest severity first and makes the result independent of npm's order.
+ */
+function advisoriesOf(vulnerability: NpmAuditVulnerability): Map<string, NpmAdvisory> {
+  const entries = (vulnerability.via ?? [])
+    .filter((entry): entry is NpmAdvisory => typeof entry === "object" && entry !== null)
+    .map((entry) => ({ entry, severity: normalizeSeverity(entry.severity ?? vulnerability.severity) }))
+    .sort(
+      (a, b) =>
+        severityRank[b.severity] - severityRank[a.severity] ||
+        JSON.stringify(a.entry).localeCompare(JSON.stringify(b.entry))
+    );
+  const advisories = new Map<string, NpmAdvisory>();
+  for (const { entry } of entries) {
+    const id = advisoryId(entry);
+    const known = advisories.get(id);
+    const ranges = [known?.range, entry.range].filter(Boolean);
+    advisories.set(id, { ...(known ?? entry), range: ranges.length > 0 ? ranges.join(" || ") : undefined });
+  }
+  return advisories;
 }
 
-function buildDescription(
-  packageName: string,
-  vulnerability: NpmAuditVulnerability,
-  advisories: NpmAdvisory[]
-): string {
-  const range = advisories[0]?.range ?? vulnerability.range;
-  const parts = [`npm reported a vulnerability for ${packageName}.`];
-  if (range) {
-    parts.push(`Affected versions: ${range}.`);
-  }
-  const titles = [...new Set(advisories.map((entry) => entry.title).filter(Boolean))];
-  if (titles.length > 1) {
-    parts.push(`Advisories: ${titles.join("; ")}.`);
-  }
-  return parts.join(" ");
-}
-
-function highestSeverity(values: Array<string | undefined>): Finding["severity"] {
-  const known = values
-    .filter((value): value is string => typeof value === "string")
-    .map((value) => normalizeSeverity(value));
-  if (known.length === 0) {
-    return "medium";
-  }
-  return known.reduce((best, current) =>
-    severityRank[current] > severityRank[best] ? current : best
+/** Without a GHSA id the URL alone is not enough: another registry can leave it empty or share it between advisories. */
+function advisoryId(advisory: NpmAdvisory): string {
+  return (
+    /GHSA(?:-[a-z0-9]{4}){3}/i.exec(advisory.url ?? "")?.[0] ??
+    fingerprint(JSON.stringify([advisory.url, advisory.source, advisory.title]))
   );
 }
 

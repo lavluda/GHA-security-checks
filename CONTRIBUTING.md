@@ -77,6 +77,7 @@ Every `Finding` must have a stable `id`. Convention:
 Examples: `composer-audit.GHSA-1234-5678-abcd`, `secret-pattern.github-token.src/config.php`.
 
 IDs are used for suppressions and baselines — they must be deterministic across runs.
+An ID must name the exact problem (an advisory id, or a `fingerprint()` of the script or value), never only the package or a position. Otherwise accepting one problem hides the next one.
 
 ## PR checklist
 

@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.9.0] - 2027-01-02
+
+### Security
+- OSV-Scanner findings for known malware (an id or alias that starts with `MAL-`) are now critical. They were medium, so `fail-on-high` and `fail-on-critical` passed. Jobs that depend on such a package now fail. If your baseline or suppressions contain an `osv.` id with `MAL-` in it, check it again: you may have accepted it as medium.
+- Accepting one finding in a baseline or suppression no longer hides a later, different one. The ids of these findings changed:
+  - `npm audit`: one finding per advisory, `npm.audit.<package>.<advisory>`. It was one finding per package, so an accepted low advisory also hid a later critical one. Packages that are vulnerable only through a dependency keep `npm.audit.<package>`; the dependency has its own findings.
+  - `workflow.action-unpinned` and `workflow.untrusted-expression`: the id ends with a hash of the action reference or script instead of the step number. Moving a step inside its job does not change it. Changing the reference or script does.
+  - `composer.filter`: the id now always contains the list name, `composer.filter.<package>.<list>.<id>`. Entries without an id of their own end with a hash of the entry.
+
+### Changed
+- **Action needed if you use a baseline or suppressions:** entries with the old ids above no longer match, so accepted findings show up again and can fail the job. Follow "Baselines and suppressions" in the README.
+- Reports can list more `npm audit` findings than before, because each advisory is counted. In SARIF each advisory has its own rule, `npm.audit.<advisory>`, so GitHub Code Scanning may close old npm alerts and open new ones. The first pull request comment after the update lists the old ids as fixed and the new ones as new.
+
 ## [0.8.0] - 2027-01-01
 
 ### Added
@@ -162,7 +175,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - CLI (`npx gha-security-checks`)
 - Docker-backed GitHub Action published to GitHub Marketplace
 
-[Unreleased]: https://github.com/lavluda/GHA-security-checks/compare/v0.8.0...HEAD
+[Unreleased]: https://github.com/lavluda/GHA-security-checks/compare/v0.9.0...HEAD
+[0.9.0]: https://github.com/lavluda/GHA-security-checks/compare/v0.8.0...v0.9.0
 [0.8.0]: https://github.com/lavluda/GHA-security-checks/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/lavluda/GHA-security-checks/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/lavluda/GHA-security-checks/compare/v0.5.0...v0.6.0

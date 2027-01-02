@@ -133,7 +133,7 @@ describe("Composer scanners — untrusted repositories and unknown failures", ()
       })
     });
     expect(findings).toMatchObject([
-      { id: "composer.filter.evil/pkg.M-1", severity: "critical", status: "open", description: "Steals tokens" }
+      { id: "composer.filter.evil/pkg.malware.M-1", severity: "critical", status: "open", description: "Steals tokens" }
     ]);
   });
 
