@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.9.0] - 2027-01-02
+
 ### Security
 - OSV-Scanner findings for known malware (an id or alias that starts with `MAL-`) are now critical. They were medium, so `fail-on-high` and `fail-on-critical` passed. Jobs that depend on such a package now fail. If your baseline or suppressions contain an `osv.` id with `MAL-` in it, check it again: you may have accepted it as medium.
 - Accepting one finding in a baseline or suppression no longer hides a later, different one. The ids of these findings changed:
@@ -173,7 +175,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - CLI (`npx gha-security-checks`)
 - Docker-backed GitHub Action published to GitHub Marketplace
 
-[Unreleased]: https://github.com/lavluda/GHA-security-checks/compare/v0.8.0...HEAD
+[Unreleased]: https://github.com/lavluda/GHA-security-checks/compare/v0.9.0...HEAD
+[0.9.0]: https://github.com/lavluda/GHA-security-checks/compare/v0.8.0...v0.9.0
 [0.8.0]: https://github.com/lavluda/GHA-security-checks/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/lavluda/GHA-security-checks/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/lavluda/GHA-security-checks/compare/v0.5.0...v0.6.0

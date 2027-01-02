@@ -75,7 +75,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Scan dependencies, secrets, and workflows
-        uses: lavluda/GHA-security-checks@v0.8.0
+        uses: lavluda/GHA-security-checks@v0.9.0
         with:
           mode: audit
           comment: false
@@ -108,7 +108,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Generate SARIF
-        uses: lavluda/GHA-security-checks@v0.8.0
+        uses: lavluda/GHA-security-checks@v0.9.0
         with:
           mode: audit
           comment: false
@@ -123,13 +123,13 @@ jobs:
 With `osv-scanner` installed on your PATH, run a local scan and write a Markdown report.
 
 ```bash
-npx --yes gha-security-checks@0.8.0 scan --mode audit --markdown-file security-summary.md
+npx --yes gha-security-checks@0.9.0 scan --mode audit --markdown-file security-summary.md
 ```
 
 Run `npx` or `npm run` like this only in a repository you trust. npm applies the repository's `.npmrc` before this tool starts, and that file can run code. For other repositories, start from a directory outside the checkout and pass `--cwd`:
 
 ```bash
-cd "$(mktemp -d)" && npx --yes gha-security-checks@0.8.0 scan --cwd /path/to/repository
+cd "$(mktemp -d)" && npx --yes gha-security-checks@0.9.0 scan --cwd /path/to/repository
 ```
 
 Use `--mode diff` to scan changes relative to `origin/main`. In a pull request workflow, configure checkout with `fetch-depth: 0` so the action can compare against the base branch.
